@@ -50,7 +50,7 @@
           const c = lines[i];
           if (!okLine(c)) { i++; continue; }
           if (c.bg) setSceneBg(c.bg);
-          if (c.card) { i++; showCard(c, step); return; }
+          if (c.card) { i++; dlg.querySelector('.dlg-box').style.visibility = 'hidden'; pL.classList.remove('on'); pR.classList.remove('on'); bubble(null); sceneBubble(null); showCard(c, step); return; }
           i++;
         }
         if (i >= lines.length) { bubble(null); sceneBubble(null); dlg.querySelector('.dlg-box').style.visibility = ''; dlg.classList.add('hidden'); document.removeEventListener('keydown', key); dlg.onclick = null; resolve(); return; }
@@ -254,11 +254,12 @@
   /* ── 정보 창 ── */
   function showUnitInfo(u) {
     const el = $('unitStat');
-    if (!u) { el.innerHTML = '<div class="us-empty">부대에 커서를 올리면 정보가 보입니다 · 오른쪽 클릭: 상세/메뉴</div>'; return; }
+    if (!u) { el.innerHTML = '<div class="us-empty">배에 커서를 올리면 정보가 보입니다<br><span>오른쪽 클릭(길게 누르기): 상세 정보·메뉴</span></div>'; return; }
     el.innerHTML = `${u.portrait ? `<img src="${portraitSrc(u.portrait)}">` : ''}
       <div class="us-main"><div class="nm side-${u.side}">${u.name} <span class="small">${E.className(u)} Lv${u.lv}${u.buffs.some(b => b.kind === 'confuse') ? ' · <b style="color:#f99">혼란</b>' : ''}${u.acted && u.side === B.phase ? ' · 행동 끝' : ''}</span></div>
       <div class="bars"><span>병력</span><div class="bar"><i style="width:${u.hp / u.mhp * 100}%"></i></div><span>${u.hp}/${u.mhp}</span>
-      <span>책략</span><div class="bar mp"><i style="width:${u.mp / u.mmp * 100}%"></i></div><span>${u.mp}/${u.mmp}</span></div></div>`;
+      <span>책략</span><div class="bar mp"><i style="width:${u.mp / u.mmp * 100}%"></i></div><span>${u.mp}/${u.mmp}</span></div>
+      <div class="us-stats"><span>공격<b>${u.atk}</b></span><span>방어<b>${u.def}</b></span><span>정신<b>${u.spi}</b></span><span>순발<b>${u.agi}</b></span><span>사기<b>${u.mor}</b></span><span>이동<b>${u.move}</b></span></div></div>`;
   }
   function showTerrain(x, y) {
     const el = $('terrStat'); const t = D.terrain[E.tile(B, x, y)];
@@ -268,7 +269,7 @@
   }
   function updateTop() {
     const side = { player: '아군', ally: '우군', enemy: '적군' }[B.phase];
-    $('turnInfo').textContent = `제 ${B.turn} 턴 / ${B.map.turnLimit} · ${side} 차례 · ${B.map.weather}`;
+    $('turnInfo').innerHTML = `<b>제 ${B.turn} 턴</b><span class="lim">/ ${B.map.turnLimit}</span><em class="ph-${B.phase}">${side} 차례</em>`;
     $('btnDanger').classList.toggle('on', ui.danger || SET.dangerAlways);
     drawWeather(B.map.weather);
   }
@@ -999,7 +1000,7 @@
   S.setMuted(!SET.sound); AU.setVolume(SET.bgmVol / 100, SET.sfxVol / 100);
   // 아이콘 이름표 (조조전처럼 마우스를 올리면 이름)
   document.querySelectorAll('button.ico').forEach(b => {
-    b.addEventListener('mouseenter', e => { const t = $('tip'); t.textContent = b.dataset.tip; t.classList.remove('hidden'); const r = b.getBoundingClientRect(); t.style.left = r.left + 'px'; t.style.top = (r.bottom + 4) + 'px'; });
+    b.addEventListener('mouseenter', e => { const t = $('tip'); t.textContent = b.dataset.tip; t.classList.remove('hidden'); const r = b.getBoundingClientRect(); t.style.left = Math.min(r.left, innerWidth - t.offsetWidth - 8) + 'px'; t.style.top = (r.bottom + 30 > innerHeight ? r.top - t.offsetHeight - 6 : r.bottom + 4) + 'px'; });
     b.addEventListener('mouseleave', () => $('tip').classList.add('hidden'));
   });
   $('btnStart').onclick = () => { S.play('select'); newGame(); };

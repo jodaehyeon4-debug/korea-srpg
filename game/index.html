@@ -14,7 +14,7 @@
     <div class="title-bg"></div>
     <div class="title-box">
       <h1><img src="assets/ui/logo_gold.png" alt="李舜臣傳"><span>이순신전</span></h1>
-      <p class="sub">제3부 1592 · 한산도 대첩 → 안골포 해전 (체험판 v0.4)</p>
+      <p class="sub">제3부 1592 · 한산도 대첩 → 안골포 해전 (체험판 v0.5)</p>
       <div class="diff">
         <label><input type="radio" name="diff" value="easy"> 쉬움(학생용)</label>
         <label><input type="radio" name="diff" value="normal"> 보통</label>
@@ -41,21 +41,20 @@
     <div id="topbar">
       <div class="tb-left">
         <div class="tb-icons">
-          <button id="btnRoster" class="ico" data-tip="부대 일람 (L)">覽</button>
-          <button id="btnCond" class="ico" data-tip="승리·패배 조건">條</button>
-          <button id="btnDanger" class="ico" data-tip="적 위험 범위 (D)">危</button>
-          <button id="btnNext" class="ico" data-tip="다음 장수 (N)">次</button>
-          <button id="btnFast" class="ico" data-tip="연출 속도 (F)">速</button>
-          <button id="btnSave" class="ico" data-tip="저장·불러오기">存</button>
-          <button id="btnSetting" class="ico" data-tip="설정·단축키">設</button>
-          <button id="btnHelp" class="ico" data-tip="도감">鑑</button>
-          <button id="btnEnd" class="ico warn" data-tip="턴 종료 (E)">終</button>
+          <button id="btnRoster" class="ico" data-tip="부대 일람 (L)"><b>覽</b><span>부대</span></button>
+          <button id="btnCond" class="ico" data-tip="승리·패배 조건"><b>條</b><span>조건</span></button>
+          <button id="btnDanger" class="ico" data-tip="적 위험 범위 (D)"><b>危</b><span>위험</span></button>
+          <button id="btnNext" class="ico" data-tip="다음 장수 (N)"><b>次</b><span>다음</span></button>
+          <button id="btnFast" class="ico" data-tip="연출 속도 (F)"><b>速</b><span>속도</span></button>
+          <button id="btnSave" class="ico" data-tip="저장·불러오기"><b>存</b><span>저장</span></button>
+          <button id="btnSetting" class="ico" data-tip="설정·단축키"><b>設</b><span>설정</span></button>
+          <button id="btnHelp" class="ico" data-tip="도감"><b>鑑</b><span>도감</span></button>
+          <button id="btnEnd" class="ico warn" data-tip="턴 종료 (E)"><b>終</b><span>턴 끝</span></button>
         </div>
-        <div id="turnInfo"></div>
       </div>
       <div id="unitStat" class="tb-box"><div class="us-empty">부대에 커서를 올리면 정보가 보입니다</div></div>
       <div id="terrStat" class="tb-box"></div>
-      <canvas id="weatherPic" width="132" height="40" title="날씨"></canvas>
+      <div id="turnBox"><div id="turnInfo"></div><canvas id="weatherPic" width="132" height="40" title="날씨"></canvas></div>
       <div id="tip" class="hidden"></div>
     </div>
     <div id="stage">

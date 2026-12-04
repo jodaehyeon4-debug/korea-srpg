@@ -5,6 +5,22 @@
 - 기준 문서: `조조전_완벽분석.md`(시스템·수식), `UIUX_조조전식_편의성검토.md`(화면), `docs/이순신전_스토리바이블_v1.0.md`(인물·7부 흐름)
 - 스킬: `srpg-jojo-balance`(데이터·밸런스), `branching-story-check`(선택지·플래그)
 
+## v0.5 (2026-12-04 밤, 대현) — 자막 키우기 · 화면 다듬기 · 영걸전풍 일러스트
+
+### 한 일
+1. **자막**: 대화창 글씨 19→25px, 장면 말풍선 17→24px, 전투 말풍선 16→20px, 이름표·카드 제목도 키움. 대화창 초상 192×256.
+2. **전투 화면 배치**: 넓은 화면(가로 1000px 이상·가로가 긴 화면)에서는 정보 막대를 **지도 오른쪽 패널**로 옮김(영걸전식). 턴·날씨 → 큰 초상·병력·능력치 6칸 → 지형 → 명령 단추 3×3(한자+한글 이름표). 높이 800px 이하 노트북은 초상을 작게 한 촘촘한 배치. 좁은 화면(태블릿 세로·폰)은 예전 위쪽 막대.
+3. 명령 메뉴·공격 예상 창·병력 게이지·모달·표 글씨를 한 단계씩 키우고 단추 높이 40~44px(터치).
+4. 버그: 장면 제목 카드 뒤에 빈 대화창이 같이 보이던 것 고침. 아래쪽 단추의 이름표가 화면 밖으로 나가던 것 고침.
+5. **일러스트 전면 교체**: 초상 18장 + 타이틀 그림. 1991년 무렵 일본 PC 역사 전략게임 초상(어두운 배경 반신상, 무광 채색, 디더링 도트) 화풍을 글로 지정해 새로 그림 → `tools/art/retro.py`로 96×128 도트·48색·약한 베이어 디더로 줄여 ×2 저장(192×256).
+   - 원본 고해상도: PC `art/illu_raw/`(저장소에는 안 올림, 용량 큼).
+   - 인물마다 나이·얼굴형·수염·표정을 따로 정해 '다 같은 얼굴'이 안 나오게 함. 프롬프트는 대화 기록과 아래 규칙 참고.
+   - 코에이 원화 그림은 생성 도구에 넣지 않음(저작권). 화풍만 글로 설명.
+
+### 초상 다시 뽑을 때 규칙
+- 공통 문장: "Officer portrait from a 1991 Japanese DOS/PC-98 historical strategy RPG: a realistic gouache-painted portrait that was then digitized into 256-color VGA pixel art … flat plain black background … single warm light from upper left …" + 인물 설명.
+- 후처리: `python3 tools/art/retro.py 원본.png game/assets/portraits/p_이름.png` (기본값 대신 colors=48, dither=.035, sat=1.0, contrast=1.06, gamma=.86을 썼음).
+
 ## v0.4 (2026-12-04 저녁, 대현) — 그래픽·연출·소리 전면 교체
 
 - 저장소: https://github.com/jodaehyeon4-debug/korea-srpg (Pages: https://jodaehyeon4-debug.github.io/korea-srpg/ → game/)
