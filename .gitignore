@@ -1,0 +1,7 @@
+art/ships/render/
+art/ships/sheets_raw/
+art/ui_src/
+tools/shots/
+__pycache__/
+*.log
+.env

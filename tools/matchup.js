@@ -1,0 +1,25 @@
+const path = require('path'); const G = path.join(__dirname, '../game/js/');
+require(G + 'data.js'); require(G + 'engine.js');
+const D = globalThis.DATA, E = globalThis.ENGINE;
+const diff = process.argv[2] || 'hard', lvb = +(process.argv[3] || 2);
+const R = {}; for (const id in D.officers) if (D.officers[id].cls) R[id] = { lv: D.officers[id].lv + lvb };
+const B = E.newBattle('angolpo', diff, { roster: R, sortie: ['yi_sunsin', 'jeong_un', 'gwon_jun', 'yi_eonryang', 'song_hurip'] });
+const U = id => B.units.find(u => u.uid === id);
+const rows = [];
+const put = (a, t, ax, ay, label) => { const f = E.forecast(B, a, t, { x: ax, y: ay }); rows.push(`${label.padEnd(34)} 피해 ${String(f.dmg).padStart(4)} / ${t.mhp} = ${(f.dmg / t.mhp * 100).toFixed(0)}%  명중 ${f.hit}  ${f.notes.join(',')}`); };
+const jeong = U('jeong_un'), yi = U('yi_sunsin'), turtle = U('yi_eonryang');
+const kato = U('kato'), big = U('a3'), mid = U('a6'), small = U('a10');
+console.log(diff, 'lv: 아군', jeong.lv, '적 잡병', small.lv, '대선', big.lv, '대장', kato.lv);
+put(jeong, kato, 8, 10, '정운(바다 D) → 가토(포구 H) 거리3');
+put(jeong, mid, 9, 9, '정운(어귀 S) → 중선(H)');
+jeong.x = 7; jeong.y = 7; // 포구 안으로 들어간 경우
+put(jeong, big, 7, 7, '정운(포구 H) → 대선(H)');
+put(big, jeong, big.x, big.y, '대선(H) 조총 → 정운(H)');
+put(mid, jeong, mid.x, mid.y, '중선(H) → 정운(H)');
+put(kato, jeong, kato.x, kato.y, '가토(H) 등선 → 정운(H, 거리1)');
+turtle.x = 8; turtle.y = 6;
+put(turtle, big, 8, 6, '거북선(H) 돌격 → 대선(H)');
+put(big, turtle, big.x, big.y, '대선(H) 등선 → 거북선');
+put(small, yi, 7, 9, '소선 등선 → 이순신(어귀)');
+yi.x = 7; yi.y = 10; put(yi, small, 7, 10, '이순신 → 소선');
+console.log(rows.join('\n'));
