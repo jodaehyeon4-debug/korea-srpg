@@ -8,6 +8,7 @@
 ## v0.4 (2026-12-04 저녁, 대현) — 그래픽·연출·소리 전면 교체
 
 - 저장소: https://github.com/jodaehyeon4-debug/korea-srpg (Pages: https://jodaehyeon4-debug.github.io/korea-srpg/ → game/)
+- Pages는 `gh-pages` 가지에서 나감(설정 API가 막혀 있어 가지를 밀어 켬). 고친 뒤 `git push origin main main:gh-pages`로 두 가지를 같이 올릴 것.
 - PC 폴더 `문서\srpg-isunsin`과 저장소 내용이 같음(게임 파일 기준). 앞으로는 저장소가 정본.
 
 ### 한 일
