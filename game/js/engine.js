@@ -42,31 +42,40 @@
   };
 
   /* ── 유닛 생성·능력치 계산 ── */
-  /* saved: 지난 장에서 이어받은 장수 상태 {lv, exp, weapon, armor, acc, items} (캠페인) */
-  E.makeUnit = function (spec, diff, saved) {
+  E.makeUnit = function (spec, diff) {
     const o = D.officers[spec.id];
     const eq = E.defaultEquip(o.cls);
-    const sv = saved || {};
     const u = {
-      uid: spec.uid || spec.id, id: spec.id, name: o.name, cls: o.cls, side: spec.side, role: spec.role || o.role || 'officer',
-      lv: sv.lv || spec.lv || o.lv, exp: sv.exp || 0, st: o.st.slice(), portrait: o.portrait, boss: !!o.boss,
-      x: spec.x, y: spec.y, acted: false, alive: true, buffs: [],
-      weapon: sv.weapon ? { ...sv.weapon } : eq.weapon, armor: sv.armor ? { ...sv.armor } : eq.armor, acc: sv.acc || null,
-      extraStrat: o.strat || [], items: sv.items ? { ...sv.items } : spec.side === 'player' ? { '군량': 1 } : {},
-      anchored: !!spec.anchored, leash: spec.leash || null,
+      uid: spec.uid || spec.id, id: spec.id, name: o.name, cls: o.cls, side: spec.side, role: o.role || 'officer',
+      lv: spec.lv || o.lv, exp: 0, st: o.st.slice(), portrait: o.portrait, boss: !!o.boss,
+      x: spec.x, y: spec.y, acted: false, alive: true, buffs: [], weapon: eq.weapon, armor: eq.armor,
+      extraStrat: o.strat || [], items: spec.side === 'player' ? { '군량': 1 } : {},
     };
-    u.mult = spec.side === 'enemy' ? E.DIFF[diff || 'normal'].enemy : 1;
+    u.mult = spec.mult ?? (spec.side === 'enemy' ? E.DIFF[diff || 'normal'].enemy : 1);
+    if (spec.dummy) u.dummy = true;
+    if (spec.anchored) u.anchored = true;
+    if (spec.hesitate) u.hesitate = spec.hesitate;
+    if (spec.noEscape) u.noEscape = true;
+    if (spec.name) u.name = spec.name;
+    if (spec.carry) E.applyCarry(u, spec.carry);
     E.recalc(u, true);
     return u;
   };
-  /* 장 끝: 아군 장수 상태를 캠페인 명부로 (조조전: 퇴각해도 다음 장에 다시 나옴, 병력은 가득) */
-  E.exportRoster = function (B, prev) {
-    const R = JSON.parse(JSON.stringify(prev || {}));
-    for (const u of B.units) if (u.side === 'player') {
-      R[u.id] = { lv: u.lv, exp: u.exp, weapon: { ...u.weapon }, armor: { ...u.armor }, acc: u.acc || null };
-    }
-    return R;
+  /* 장(章) 사이 이어받기: 레벨·경험·장비·도구·보물 */
+  E.applyCarry = function (u, c) {
+    if (!c) return;
+    if (c.lv) u.lv = c.lv; if (c.exp != null) u.exp = c.exp;
+    if (c.weapon) u.weapon = { ...c.weapon }; if (c.armor) u.armor = { ...c.armor };
+    if (c.items) u.items = { ...c.items }; u.acc = c.acc || null;
   };
+  E.carryOut = function (B, prev) {
+    const out = { ...(prev || {}) };
+    for (const u of B.units) if (u.side === 'player' && u.fallen) delete out[u.id];
+    for (const u of B.units) if (u.side === 'player' && D.officers[u.id] && !D.officers[u.id].generic && !u.fallen)
+      out[u.id] = { lv: u.lv, exp: u.exp, weapon: { ...u.weapon }, armor: { ...u.armor }, items: { ...(u.items || {}) }, acc: u.acc || null };
+    return out;
+  };
+  E.accBonus = (u, k) => (u.acc && D.items[u.acc] && D.items[u.acc].bonus && D.items[u.acc].bonus[k]) || 0;
   E.recalc = function (u, fill) {
     const c = D.classes[u.cls];
     const m = u.mult || 1;
@@ -74,10 +83,9 @@
       const base = statFor(u, k) * 0.6 * c.mod[k];
       return Math.round((base + (u.lv - 1) * GV[E.gradeOf(u, k).g]) * m);
     };
-    const ab = (u.acc && D.items[u.acc]?.bonus) || {};   // 보조 장비(보물): 능력 + 고정값
-    u.atk = val('atk') + E.equipBonus(u.weapon) + (ab.atk || 0);
-    u.def = val('def') + E.equipBonus(u.armor) + (ab.def || 0);
-    u.spi = val('spi') + (ab.spi || 0); u.agi = val('agi') + (ab.agi || 0); u.mor = val('mor') + (ab.mor || 0);
+    u.atk = val('atk') + E.equipBonus(u.weapon) + E.accBonus(u, 'atk');
+    u.def = val('def') + E.equipBonus(u.armor) + E.accBonus(u, 'def');
+    u.spi = val('spi') + E.accBonus(u, 'spi'); u.agi = val('agi') + E.accBonus(u, 'agi'); u.mor = val('mor') + E.accBonus(u, 'mor');
     const mhp = Math.round((c.hp[0] + c.hp[1] * u.lv) * HP_SCALE * m);
     const mmp = Math.round(u.st[1] / 3 + u.lv * 1.5);
     if (fill) { u.hp = mhp; u.mp = mmp; }
@@ -99,63 +107,68 @@
   };
 
   /* ── 전장 ── */
-  /* opts: { plan, roster(이어받은 장수 상태), sortie(출진 장수 id 목록 — 맵에 deploy가 있을 때) } */
   E.newBattle = function (mapId, diff, opts) {
+    const m = D.maps[mapId];
     opts = opts || {};
-    const m = D.maps[mapId], R = opts.roster || {};
-    let specs = m.units.slice();
-    if (m.deploy && opts.sortie) {   // 출진 선택: 고른 장수를 배치 칸에 차례로
-      specs = specs.filter(s => s.side !== 'player');
-      opts.sortie.slice(0, m.deploy.length).forEach((id, i) => specs.push({ id, side: 'player', x: m.deploy[i].x, y: m.deploy[i].y }));
-    }
+    const carry = opts.carry || {};
+    const lead = Math.max(0, ...Object.values(carry).map(c => (c && c.lv) || 0));
+    const lvBonus = id => {
+      if (carry[id]) return null;
+      let lv = D.officers[id].lv + (m.defaultLvBonus || 0);
+      if (m.scaleFresh && lead) lv = Math.max(lv, lead - (m.scaleFresh || 2));
+      return lv !== D.officers[id].lv ? { lv } : null;
+    };
+    const withCarry = s => s.side === 'player' ? { ...s, carry: carry[s.id] || lvBonus(s.id) } : s;
+    const specs = [...m.units.filter(s => !s.spawnTurn), ...(opts.party || [])].map(withCarry);
     const B = {
       mapId, map: m, diff: diff || 'normal', turn: 1, phase: 'player',
-      units: specs.map(s => E.makeUnit(s, diff, s.side === 'player' ? R[s.id] : null)),
-      treasures: (m.treasures || []).map(t => ({ ...t, found: false })),
-      pending: (m.reinforce || []).map(r => ({ ...r, done: false })),
-      roster: R,
-      flags: { lured: !m.lureTrigger, narrowWarned: false, hakik: false, bossLow: {}, foughtInNarrow: false, retreated: [], plan: opts.plan || 'lure', awards: [] },
+      units: specs.map(s => E.makeUnit(s, diff)),
+      carry, turnHits: {},
+      treasures: m.treasures.map(t => ({ ...t, found: false })),
+      flags: { lured: false, narrowWarned: false, hakik: false, bossLow: false, foughtInNarrow: false, plan: (opts && opts.plan) || 'lure', awards: [] },
       log: [],
     };
+    if (m.enemyBoost) for (const u of B.units) if (u.side === 'enemy') { u.mult *= (m.enemyBoost[B.diff] || 1); E.recalc(u, true); }
     if (m.autoLevel) E.scaleEnemyLevels(B);
-    if (B.flags.plan === 'charge' && m.lureTrigger) { B.flags.lured = true; for (const e of B.units) if (e.side === 'enemy') { e.lured = true; E.recalc(e); } }
+    if (m.tutorial || m.hold) B.flags.lured = true;   // 연습 전투·포구 농성: 꾀어내기 없음
+    if (m.hold) B.flags.rotate = B.flags.plan === 'rotate';
+    if (m.noLure) B.flags.lured = true;
+    B.lead = lead;
+    if (B.flags.plan === 'charge') { B.flags.lured = true; for (const e of B.units) if (e.side === 'enemy') { e.lured = true; E.recalc(e); } }
     return B;
   };
-  /* 증원: 정해진 턴의 아군 차례 시작에 나타남. 자리가 막혀 있으면 가까운 빈 바다 칸 */
-  E.reinforce = function (B) {
+  E.tile = (B, x, y) => (x < 0 || y < 0 || x >= B.map.w || y >= B.map.h) ? 'L' : (B.tiles && B.tiles[x + ',' + y]) || B.map.grid[y][x];
+  E.unitAt = (B, x, y) => B.units.find(u => u.alive && u.x === x && u.y === y);
+  E.inHold = (B, x, y) => { const n = B.map.hold; return n && x >= n.x0 && x <= n.x1 && y >= n.y0 && y <= n.y1; };
+  E.shipCount = B => B.units.filter(u => u.alive && u.side === 'enemy' && u.family !== 'jp_land').length;
+  /* 증원: 정해진 턴의 아군 차례가 시작될 때 나타남 */
+  E.spawnReinforce = function (B) {
     const out = [];
-    for (const r of B.pending) if (!r.done && B.turn >= r.turn) {
-      r.done = true;
-      for (const s of r.units) {
-        let spot = { x: s.x, y: s.y };
-        if (E.unitAt(B, spot.x, spot.y)) {
-          let best = null;
-          for (let y = 0; y < B.map.h; y++) for (let x = 0; x < B.map.w; x++) {
-            if (E.tile(B, x, y) === 'L' || E.unitAt(B, x, y)) continue;
-            const d = Math.abs(x - s.x) + Math.abs(y - s.y); if (!best || d < best.d) best = { x, y, d };
-          }
-          spot = best || spot;
-        }
-        const u = E.makeUnit({ ...s, x: spot.x, y: spot.y }, B.diff, s.side === 'player' ? B.roster[s.id] : null);
-        if (u.side === 'enemy' && B.map.autoLevel) { /* 증원 적도 같은 기준으로 */
-          const ps = B.units.filter(p => p.side === 'player'); const avg = Math.round(ps.reduce((a, p) => a + p.lv, 0) / ps.length);
-          u.lv = Math.max(1, avg + ({ grunt: -2, officer: 2, boss: 4 }[u.role] ?? 0) + (E.DIFF[B.diff].lv || 0)); E.recalc(u, true);
-        }
-        B.units.push(u); out.push(u);
+    for (const s of B.map.units) if (s.spawnTurn === B.turn && !B.units.some(u => u.uid === (s.uid || s.id))) {
+      const fresh = () => { let lv = D.officers[s.id].lv + (B.map.defaultLvBonus || 0); if (B.map.scaleFresh && B.lead) lv = Math.max(lv, B.lead - B.map.scaleFresh); return { lv }; };
+      const sp = s.side === 'player' ? { ...s, carry: B.carry[s.id] || fresh() } : s;
+      const u = E.makeUnit(sp, B.diff);
+      if (u.side === 'enemy') {
+        if (B.map.enemyBoost) u.mult *= (B.map.enemyBoost[B.diff] || 1);
+        if (B.map.autoLevel) { const ps = B.units.filter(x => x.side === 'player' && x.alive); const avg = Math.round(ps.reduce((a, x) => a + x.lv, 0) / Math.max(1, ps.length)); u.lv = Math.max(1, avg + ({ grunt: -2, officer: 2, boss: 4 }[u.role] ?? 0) + (E.DIFF[B.diff].lv || 0)); }
+        if (B.flags.lured && B.map.lureTrigger) u.lured = true;
+        E.recalc(u, true);
       }
-      if (r.scene) out.scene = r.scene;
+      u.scene = s.scene;
+      let best = null;
+      for (let r = 0; r < 6 && !best; r++) for (let dx = -r; dx <= r && !best; dx++) for (let dy = -r; dy <= r; dy++) {
+        const x = s.x + dx, y = s.y + dy; if (Math.abs(dx) + Math.abs(dy) !== r) continue;
+        if (x >= 0 && y >= 0 && x < B.map.w && y < B.map.h && E.moveCost(B, u, x, y) < 99 && !E.unitAt(B, x, y)) { best = { x, y }; break; }
+      }
+      if (!best) continue;
+      u.x = best.x; u.y = best.y; B.units.push(u); out.push(u);
     }
     return out;
   };
-  /* 아군 AI가 들어가지 않을 칸: 견내량 같은 좁은 물길, 맵이 정한 지형(포구 안 등) */
-  E.allyAvoid = (B, x, y) => E.inNarrow(B, x, y) || (B.map.allyAvoid || []).includes(E.tile(B, x, y));
-  E.inLeash = (u, c) => !u.leash || (c.x >= u.leash.x0 && c.x <= u.leash.x1 && c.y >= u.leash.y0 && c.y <= u.leash.y1);
-  E.tile = (B, x, y) => (x < 0 || y < 0 || x >= B.map.w || y >= B.map.h) ? 'L' : B.map.grid[y][x];
-  E.unitAt = (B, x, y) => B.units.find(u => u.alive && u.x === x && u.y === y);
   E.inNarrow = (B, x, y) => { const n = B.map.narrow; return n && x >= n.x0 && x <= n.x1 && y >= n.y0 && y <= n.y1; };
   E.dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
   E.foes = (a, b) => (a.side === 'enemy') !== (b.side === 'enemy');
-  E.moveCost = (B, u, x, y) => D.terrain[E.tile(B, x, y)].cost[u.size];
+  E.moveCost = (B, u, x, y) => D.terrain[E.tile(B, x, y)].cost[u.size] ?? 99;
   /* 지형 능력 보정(%) — 병과 계열별 */
   E.terrainPct = (B, u, x, y) => (D.terrainFit[u.family] || {})[E.tile(B, x, y)] ?? 100;
 
@@ -180,6 +193,8 @@
     for (const [k] of best) { const [x, y] = k.split(',').map(Number); const o = E.unitAt(B, x, y); if (!o || o === u) out.push({ x, y }); }
     return out;
   };
+  /* 적 AI가 실제로 갈 수 있는 칸(포구 농성이면 포구 안만) */
+  E.reachableAI = (B, u) => E.reachable(B, u).filter(c => !(B.map.hold && u.side === 'enemy') || E.inHold(B, c.x, c.y) || (c.x === u.x && c.y === u.y));
   E.inRange = (u, from, t) => { const d = Math.abs(from.x - t.x) + Math.abs(from.y - t.y); return d >= u.range[0] && d <= u.range[1]; };
   E.attackCells = function (u, from) {
     const out = [];
@@ -218,10 +233,21 @@
       const around = B.units.filter(u => u.alive && u.side !== 'enemy' && E.dist(u, t) <= 3 && u !== a).length + 1;
       if (around >= 3) { m *= 1.25; notes.push('포위 사격 +25%'); }
     }
+    if (!isCounter && a.side !== 'enemy' && B.map.hold && B.flags.rotate && E.inHold(B, t.x, t.y)) {
+      const hb = (B.turnHits || {})[t.uid] || [];
+      if (hb.some(id => id !== a.uid)) { m *= 1.15; notes.push('교대 사격 +15%'); }
+    }
+    const cur = E.currentNow(B);
+    if (cur && E.inCurrent(B, from.x, from.y) && cur.favor) {
+      if ((cur.favor === 'enemy') === (a.side === 'enemy')) { m *= cur.bonus || 1.15; notes.push(`물살 +${Math.round(((cur.bonus || 1.15) - 1) * 100)}%`); }
+    }
+    const pm = B.map.planMods && B.map.planMods[B.flags.plan];
+    if (pm && a.side === 'player' && ((pm.vsAnchored && t.anchored) || (pm.vsLand && t.family === 'jp_land'))) { m *= (pm.vsAnchored && t.anchored) ? pm.vsAnchored : pm.vsLand; notes.push(pm.label); }
     if (isCounter) { m *= 0.8; notes.push('반격 80%'); }
     const base = Math.max(1, (atk - def) / 2 + a.lv + 25);
     const dmg = Math.max(1, Math.round(base * m * HP_SCALE));
     let hit = Math.round(E.hitCurve(a.agi / Math.max(1, t.agi)) * E.buffMult(a, 'hit'));
+    if (E.buffMult(a, 'hit') < 1) notes.push('연기: 명중 −20%');
     if (E.isConfused(t)) { hit = 100; notes.push('혼란: 명중 100%'); }
     hit = Math.max(1, Math.min(100, hit));
     const crit = Math.max(1, Math.min(100, Math.round(E.burstCurve(a.mor / Math.max(1, t.mor)))));
@@ -232,7 +258,7 @@
   /* 한 번 치기 */
   E.strike = function (B, a, t, from, isCounter) {
     const f = E.forecast(B, a, t, from, isCounter);
-    const r = { attacker: a.uid, target: t.uid, type: f.type, hit: false, crit: false, dmg: 0 };
+    const r = { attacker: a.uid, target: t.uid, type: f.type, hit: false, crit: false, dmg: 0, aHp: a.hp, tBefore: t.hp, tAfter: t.hp };
     if (!E.chance(f.hit)) return r;
     r.hit = true;
     let d = f.dmg + (Math.floor(E.rand() * 7) - 2) * HP_SCALE;   // 조조전: 이론값 −2 ~ +4
@@ -240,22 +266,28 @@
     r.dmg = Math.min(t.hp, Math.max(1, Math.round(d)));
     t.hp -= r.dmg;
     if (t.hp <= 0) { t.hp = 0; t.alive = false; r.kill = true; }
+    r.tAfter = t.hp;
     return r;
   };
 
   /* 공격 한 번(반격·쌍격 포함) → 연출용 결과 배열 */
   E.attack = function (B, a, t) {
     const res = [];
+    E.markHit(B, a, t);
     res.push(E.strike(B, a, t));
     if (t.alive && !E.isConfused(t) && E.inRange(t, t, a)) { const c = E.strike(B, t, a, t, true); c.counter = true; res.push(c); }
     if (a.alive && t.alive && E.chance(E.forecast(B, a, t).dbl)) { const d2 = E.strike(B, a, t); d2.double = true; res.push(d2); }
     const extra = [];
     E.gainExp(B, a, t, res.filter(x => x.attacker === a.uid), extra);
-    if (a.alive) E.gainExp(B, t, a, res.filter(x => x.attacker === t.uid), extra);
+    if (t.alive) E.gainExp(B, t, a, res.filter(x => x.attacker === t.uid), extra);
     E.equipExp(a, t, res, extra); E.equipExp(t, a, res, extra);
     return res.concat(extra);
   };
 
+  E.markHit = function (B, a, t) {
+    if (a.side === 'enemy') return; B.turnHits = B.turnHits || {};
+    const l = B.turnHits[t.uid] = B.turnHits[t.uid] || []; if (!l.includes(a.uid)) l.push(a.uid);
+  };
   /* 경험치 (조조전식) */
   E.physExp = function (u, foe, kill, B) {
     const d = foe.lv - u.lv;
@@ -270,18 +302,18 @@
     return e;
   };
   E.gainExp = function (B, u, foe, strikes, out) {
-    if (u.side === 'enemy' || !u.alive || !strikes.length) return;
+    if (u.side !== 'player' || !u.alive || !strikes.length) return;
     // 한 번의 공격(쌍격 포함)에서 가장 큰 값 하나 (조조전: 여러 대상이면 최대값)
     const e = Math.max(...strikes.map(s => E.physExp(u, foe, s.kill, B)));
     E.addExp(u, e, out);
   };
   E.addExp = function (u, e, out) {
-    if (u.side === 'enemy') return;
+    if (u.side !== 'player') return;
     u.exp += e; const ev = { exp: { uid: u.uid, gain: e } };
+    const before = { atk: u.atk, def: u.def, spi: u.spi, agi: u.agi, mor: u.mor, mhp: u.mhp };
     while (u.exp >= 100 && u.lv < 50) {
       u.exp -= 100; u.lv++;
-      const before = { atk: u.atk, def: u.def, spi: u.spi, agi: u.agi, mor: u.mor, mhp: u.mhp };
-      E.recalc(u); u.hp = Math.min(u.mhp, u.hp + (u.mhp - before.mhp)); u.mp = Math.min(u.mmp, u.mp + 2);
+      const mh0 = u.mhp; E.recalc(u); u.hp = Math.min(u.mhp, u.hp + (u.mhp - mh0)); u.mp = Math.min(u.mmp, u.mp + 2);
       ev.levelUp = { uid: u.uid, lv: u.lv, before, after: { atk: u.atk, def: u.def, spi: u.spi, agi: u.agi, mor: u.mor, mhp: u.mhp },
         grades: KEYS.map(k => E.gradeOf(u, k).g).join('') };
     }
@@ -290,7 +322,7 @@
 
   /* 장비 경험치 (조조전식) */
   E.equipExp = function (u, foe, res, out) {
-    if (u.side === 'enemy' || !u.alive) return;
+    if (u.side !== 'player' || !u.alive) return;
     let w = 0, ar = 0;
     for (const r of res) {
       if (r.attacker === u.uid) w += !r.hit ? 1 : foe.lv >= u.lv ? 3 : 2;
@@ -310,7 +342,7 @@
     const s = D.strategies[name];
     if (u.mp < s.mp) return [];
     if (s.target === 'self') return [u];
-    return B.units.filter(t => t.alive && E.dist(u, t) <= s.range && (s.target === 'enemy' ? E.foes(u, t) : !E.foes(u, t)));
+    return B.units.filter(t => t.alive && E.dist(u, t) <= s.range && (s.target === 'enemy' ? E.foes(u, t) : !E.foes(u, t)) && !(s.kind === 'confuse' && t.boss) && !(s.kind === 'heal' && t.hp >= t.mhp));
   };
   E.stratHit = function (u, t, alpha) {
     if (E.isConfused(t)) return 100;
@@ -319,6 +351,7 @@
   E.castStrategy = function (B, u, name, t) {
     const s = D.strategies[name]; u.mp -= s.mp; const res = { name, caster: u.uid, effects: [] };
     if (s.kind === 'damage') {
+      E.markHit(B, u, t);
       if (E.chance(E.stratHit(u, t, s.alpha || 1))) {
         const famMul = (s.vs || {})[t.family] ?? 1;
         let dmg = Math.round(((u.spi - t.spi) / 3 + u.lv + 25) * (s.power || 0.7) * famMul * HP_SCALE + (Math.floor(E.rand() * 7) - 2) * HP_SCALE);
@@ -331,15 +364,15 @@
       t.hp += h; res.effects.push({ uid: t.uid, heal: h }); E.addExp(u, 10, res.effects);
     } else if (s.kind === 'formation') {
       for (const a of B.units) if (a.alive && a.side !== 'enemy' && E.dist(a, u) <= 4) {
-        a.buffs = a.buffs.filter(b => b.kind !== 'atk'); a.buffs.push({ kind: 'atk', mult: 1.2, turns: 2 }); res.effects.push({ uid: a.uid, buff: '공격 +20%' });
+        a.buffs = a.buffs.filter(b => b.kind !== 'atk'); a.buffs.push({ kind: 'atk', mult: 1.2, turns: a.side === u.side ? 2 : 3 }); res.effects.push({ uid: a.uid, buff: '공격 +20%' });
       }
       B.flags.hakik = true; E.addExp(u, 15, res.effects);
     } else if (s.kind === 'confuse') {
-      if (!t.boss && E.chance(E.stratHit(u, t, s.alpha || 0.8))) { t.buffs.push({ kind: 'confuse', turns: 2 }); res.effects.push({ uid: t.uid, status: '혼란' }); }
+      if (!t.boss && E.chance(E.stratHit(u, t, s.alpha || 0.8))) { t.buffs = t.buffs.filter(b => b.kind !== 'confuse'); t.buffs.push({ kind: 'confuse', turns: 2 }); res.effects.push({ uid: t.uid, status: '혼란' }); }
       else res.effects.push({ uid: t.uid, miss: true });
       E.addExp(u, E.stratExp(u, t, false), res.effects);
     } else if (s.kind === 'smoke') {
-      for (const e of B.units) if (e.alive && E.foes(u, e) && E.dist(e, t) <= 1) { e.buffs.push({ kind: 'hit', mult: 0.8, turns: 2 }); res.effects.push({ uid: e.uid, status: '명중 −20%' }); }
+      for (const e of B.units) if (e.alive && E.foes(u, e) && E.dist(e, t) <= 1) { e.buffs = e.buffs.filter(b => !(b.kind === 'hit' && b.mult === 0.8)); e.buffs.push({ kind: 'hit', mult: 0.8, turns: 3 }); res.effects.push({ uid: e.uid, status: '명중 −20%' }); }
       E.addExp(u, E.stratExp(u, t, false), res.effects);
     }
     return res;
@@ -364,6 +397,7 @@
   /* ── 턴 진행 ── */
   E.startPhase = function (B, side) {
     B.phase = side; const ev = [];
+    if (side === 'player') B.turnHits = {};
     for (const u of B.units) if (u.side === side && u.alive) {
       u.acted = false;
       // 회복 지형 (조조전: 마을 15% 등)
@@ -371,60 +405,169 @@
       if (rec && u.hp < u.mhp) { const h = Math.min(u.mhp - u.hp, Math.floor(u.mhp * rec / 100)); u.hp += h; ev.push({ uid: u.uid, heal: h }); }
       // 상태이상: 혼란은 이번 차례 행동 불가
       if (E.isConfused(u)) u.acted = true;
+      if (u.hesitate && B.turn < u.hesitate && !B.flags.resolve) u.acted = true;
       u.buffs = u.buffs.map(b => ({ ...b, turns: b.turns - 1 })).filter(b => b.turns > 0);
     }
     return ev;
   };
-  /* 승패: 이순신 퇴각 = 패배 / 대장(여럿이면 모두) 격파 또는 적 전멸 = 승리
-     맵에 timeoutWin이 있으면 제한 턴이 끝날 때 적 부대를 그 비율 이상 격파했으면 승리(해 질 녘 남은 적이 달아남) */
-  E.killRatio = B => { const es = B.units.filter(u => u.side === 'enemy'); return es.filter(u => !u.alive).length / Math.max(1, es.length); };
   E.outcome = function (B) {
-    const yi = B.units.find(u => u.id === 'yi_sunsin');
-    if (!yi.alive) return 'lose';
+    const leaders = [].concat(B.map.leader || 'yi_sunsin');
+    for (const id of leaders) { const L = B.units.find(u => u.id === id); if (L && !L.alive && !L.escaped) return 'lose'; }
+    if (B.map.tutorial) return B.units.some(u => u.alive && u.side === 'enemy') ? null : 'win';
+    if (B.map.escape) {
+      const need = B.units.find(u => u.id === B.map.escape.need);
+      if (need && need.escaped) return 'win';
+      if (!need || !need.alive) return 'lose';
+      if (B.turn > B.map.turnLimit) return 'lose';
+      return null;
+    }
+    if (!B.units.some(u => u.alive && u.side === 'player')) return 'lose';
+    if (B.map.hold_turns) {   // 정해진 턴까지 버티는 싸움(행주산성)
+      const b = B.map.base; if (b && B.units.some(u => u.alive && u.side === 'enemy' && u.x === b.x && u.y === b.y)) return 'lose';
+      if (B.turn > B.map.hold_turns) return 'win';
+      const more = B.map.units.some(s => s.side === 'enemy' && s.spawnTurn && !B.units.some(u => u.uid === (s.uid || s.id)));
+      return !more && !B.units.some(u => u.alive && u.side === 'enemy') ? 'win' : null;
+    }
     const bosses = B.units.filter(u => u.boss);
     if ((bosses.length && bosses.every(b => !b.alive)) || !B.units.some(u => u.alive && u.side === 'enemy')) return 'win';
-    if (B.turn > B.map.turnLimit) {
-      if (B.map.timeoutWin && E.killRatio(B) >= B.map.timeoutWin) { B.flags.sunset = true; return 'win'; }
-      return 'lose';
-    }
+    if (B.map.winCount != null && E.shipCount(B) <= B.map.winCount) return 'win';
+    if (B.turn > B.map.turnLimit) return 'lose';
     return null;
   };
 
   /* ── 적 AI (행동 점수) ── */
   E.lureCheck = function (B) {
+    if (B.flags.lured || !B.map.lureTrigger) return null;
     const L = B.map.lureTrigger;
-    if (B.flags.lured || !L) return null;
     const near = B.units.some(p => p.alive && p.side === 'player' && B.units.some(e => e.alive && e.side === 'enemy' && E.dist(p, e) <= L.dist));
     const wake = () => { B.flags.lured = true; for (const e of B.units) if (e.side === 'enemy') { e.lured = true; E.recalc(e); } };
     if (near) { wake(); return 'lured'; }
     if (B.turn >= L.autoTurn) { wake(); return 'lureAuto'; }
     return null;
   };
-  E.planAI = function (B, u) {
+  /* 길 거리: 적(목표)에서 거꾸로 잰 실제 뱃길 거리. 섬·암초를 사이에 두고 헛도는 일을 막음 */
+  E.pathField = function (B, u, goals) {
+    const W = B.map.w, H = B.map.h, f = new Array(W * H).fill(99), q = [];
+    for (const t of goals) { f[t.y * W + t.x] = 0; q.push([t.x, t.y]); }
+    while (q.length) {
+      const [x, y] = q.shift(), d = f[y * W + x];
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const c = E.moveCost(B, u, nx, ny); if (c >= 99) continue;
+        if (f[ny * W + nx] > d + c) { f[ny * W + nx] = d + c; q.push([nx, ny]); }
+      }
+    }
+    return f;
+  };
+  /* AI 솜씨: 쉬움 0(눈앞의 적만) · 보통 1(길 찾기·마무리) · 어려움 2(집중 공격·대장 호위·후퇴) */
+  E.aiSkill = (B, u) => u.side !== 'enemy' ? 2 : ({ easy: 0, normal: 1, hard: 2 }[B.diff] ?? 1);
+  E.planAI = function (B, u, skill) {
+    const sk = skill ?? E.aiSkill(B, u);
     const wake = u.side === 'player' || B.flags.lured;
     const here = c => c.x === u.x && c.y === u.y;
-    const cells = (wake ? E.reachable(B, u) : [{ x: u.x, y: u.y }])
-      .filter(c => u.side !== 'ally' || !E.allyAvoid(B, c.x, c.y) || here(c))
-      .filter(c => E.inLeash(u, c) || here(c));
+    const cells = (wake && !u.anchored ? E.reachable(B, u) : [{ x: u.x, y: u.y }]).filter(c => u.side !== 'ally' || !E.inNarrow(B, c.x, c.y) || here(c))
+      .filter(c => !(B.map.hold && u.side === 'enemy') || E.inHold(B, c.x, c.y) || here(c));
+    const foes = B.units.filter(t => t.alive && E.foes(u, t)), pals = B.units.filter(p => p.alive && p !== u && p.side === u.side && !p.dummy);
     let best = { score: -1e9, cell: { x: u.x, y: u.y }, target: null };
-    const foes = B.units.filter(t => t.alive && E.foes(u, t));
+    if (!foes.length) return best;
+    const field = sk && E.moveCost(B, u, u.x, u.y) < 99 ? E.pathField(B, u, u.side === 'enemy' && B.map.base ? [...foes, B.map.base] : foes) : null;
+    const base = u.side === 'enemy' && B.map.base;
+    // 집중 공격: 아직 안 움직인 동료가 이번 차례에 함께 칠 수 있는 적일수록 먼저 노림
+    const help = new Map();
+    if (sk >= 2) for (const t of foes) help.set(t.uid, pals.filter(p => !p.acted && E.dist(p, t) <= p.move + p.range[1]).length);
+    const hurt = u.hp < u.mhp * 0.35;
     for (const c of cells) {
-      const nd = Math.min(...foes.map(t => E.dist(c, t)));
-      let waitScore = -nd * 3 - (u.boss && u.hp < u.mhp * 0.5 ? -nd * 6 : 0) + (E.terrainPct(B, u, c.x, c.y) - 100) / 5;
-      if (E.allyAvoid(B, c.x, c.y) && u.side !== 'enemy') waitScore -= 6;
-      if (waitScore > best.score) best = { score: waitScore, cell: c, target: null };
+      const nd = field ? Math.min(field[c.y * B.map.w + c.x], 40) : Math.min(...foes.map(t => E.dist(c, t)));
+      let pos = (E.terrainPct(B, u, c.x, c.y) - 100) / 5;
+      if (E.inNarrow(B, c.x, c.y) && u.side !== 'enemy') pos -= 6;
+      const rec = D.terrain[E.tile(B, c.x, c.y)].recover;
+      if (sk >= 2) {
+        const danger = foes.filter(t => !t.dummy && E.dist(t, c) <= t.move + t.range[1]).length;
+        if (hurt && !B.map.bossBold) pos -= danger * 5; else if (u.boss && !B.map.bossBold) pos -= danger;
+        if (hurt && rec) pos += 14;
+      }
+      let wait = -nd * 3 + pos - (u.boss && u.hp < u.mhp * 0.5 ? -nd * 6 : 0);
+      if (sk >= 2 && hurt && !u.boss && u.role !== 'grunt') wait += nd * 4;
+      if (B.map.hold && u.side === 'enemy' && u.hp < u.mhp * 0.55 && rec) wait += 30;   // 포구 농성: 다치면 포구로
+      if (base && c.x === base.x && c.y === base.y) wait += 500;   // 본진 깃발을 차지하면 이김
+      if (wait > best.score) best = { score: wait, cell: c, target: null };
       for (const t of foes) {
         if (!E.inRange(u, c, t)) continue;
-        const f = E.forecast(B, u, t, c);
-        let s = 40 + (f.dmg * f.hit / 100) / t.hp * 100;
-        if (f.dmg >= t.hp) s += 60;
-        if (t.id === 'yi_sunsin') s += 15;
+        const f = E.forecast(B, u, t, c), exp = f.dmg * f.hit / 100 * (1 + f.dbl / 100);
+        let s = 40 + Math.min(1.2, exp / t.hp) * 100 + (sk ? pos : 0);
+        if (f.dmg >= t.hp) s += 60 * f.hit / 100;
+        if (sk && t.id === (B.map.guard || 'yi_sunsin')) s += sk === 2 ? 15 : 8;
+        if (sk >= 2) s += Math.min(4, help.get(t.uid)) * 3 + (1 - t.hp / t.mhp) * 12;
+        if (sk >= 2 && t.boss) s += 18;   // 대장을 쓰러뜨리면 이기는 싸움이 많음
         if (f.type === 'board') s += 8;
-        if (E.inRange(t, t, c)) s -= (E.forecast(B, t, u, t, true).dmg / u.hp) * 40;
+        if (E.inRange(t, t, c) && f.dmg < t.hp) s -= (E.forecast(B, t, { ...u, x: c.x, y: c.y }, t, true).dmg / u.hp) * 40;
+        if (!sk) s += E.rand() * 40;
         if (s > best.score) best = { score: s, cell: c, target: t };
       }
     }
     return best;
+  };
+
+  /* ── 물살(명량 등): map.current = { x0,y0,x1,y1, phases:[{until, dx, dy, favor, bonus, label}] } ── */
+  E.currentNow = B => { const c = B.map.current; if (!c) return null; return c.phases.find(p => B.turn <= p.until) || c.phases[c.phases.length - 1]; };
+  E.inCurrent = (B, x, y) => { const c = B.map.current; return !!c && x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1; };
+  E.drift = function (B) {
+    const cur = E.currentNow(B); const out = [];
+    if (!cur || (!cur.dx && !cur.dy)) return out;
+    const list = B.units.filter(u => u.alive && u.family !== 'jp_land' && !u.anchored && E.inCurrent(B, u.x, u.y));
+    list.sort((a, b) => (b.x - a.x) * cur.dx + (b.y - a.y) * cur.dy);
+    for (const u of list) {
+      if (cur.only && cur.only !== u.side) continue;
+      const nx = u.x + cur.dx, ny = u.y + cur.dy;
+      if (E.moveCost(B, u, nx, ny) >= 99 || E.unitAt(B, nx, ny)) continue;
+      out.push({ uid: u.uid, from: { x: u.x, y: u.y }, to: { x: nx, y: ny } }); u.x = nx; u.y = ny;
+    }
+    return out;
+  };
+  /* 탈출 칸(칠천량): 아군이 이 칸에서 행동을 마치면 싸움터를 빠져나감 */
+  E.isExit = (B, x, y) => !!(B.map.exits || []).find(c => c.x === x && c.y === y);
+  E.afterAct = function (B, u) {
+    if (u.side === 'player' && u.alive && !u.noEscape && B.map.exits && E.isExit(B, u.x, u.y)) { u.alive = false; u.escaped = true; return { escaped: u }; }
+    return null;
+  };
+  /* 아군 차례가 시작될 때(턴 2부터): 물살 → 증원 → 정해진 사건 */
+  E.turnStart = function (B, opts) {
+    const r = { drift: E.drift(B), spawned: E.spawnReinforce(B), events: E.dueEvents(B, opts && opts.defer) };
+    return r;
+  };
+  /* 지금 일어날 사건: 정해진 턴이 되었거나(turn), 대장 병력이 60% 이하(bossHalf) — 둘 중 먼저 오는 때 */
+  E.dueEvents = function (B, defer, onlyBoss) {
+    const out = [];
+    for (const ev of B.map.events || []) {
+      if (B.flags['ev_' + ev.id]) continue;
+      const turnHit = ev.turn != null && B.turn >= ev.turn;
+      let ok = turnHit;
+      if (ev.when === 'bossHalf' && B.units.some(b => b.boss && b.hp <= b.mhp * 0.6)) ok = true;
+      if (onlyBoss && ev.when !== 'bossHalf') continue;
+      if (!ok) continue;
+      B.flags['ev_' + ev.id] = true; if (!defer) E.applyEvent(B, ev); out.push(ev);
+    }
+    return out;
+  };
+  /* 이기기 전에 꼭 보여야 하는 사건(노량의 총탄 등)이 아직이면 돌려줌 */
+  E.pendingBeforeWin = B => (B.map.events || []).filter(ev => ev.beforeWin && !B.flags['ev_' + ev.id]);
+  E.applyEvent = function (B, ev) {
+    for (const a of ev.act || []) {
+      const [k, id, v] = a; const u = id && B.units.find(x => x.id === id || x.uid === id);
+      if (k === 'fall' && u) { u.alive = false; u.hp = 0; u.fallen = true; }
+      if (k === 'resolve') { B.flags.resolve = true; for (const x of B.units) if (x.hesitate && x.alive && x.side === 'player') x.acted = false; }
+      if (k === 'become' && u) { const o = D.officers[v]; u.name = v === 'yi_wan' ? '이완 (대장선)' : o.name; u.portrait = o.portrait; u.became = v; }
+      if (k === 'flag') B.flags[id] = v ?? true;
+      if (k === 'tile') B.tiles = { ...(B.tiles || {}), [id]: v };
+      if (k === 'supply') for (const x of B.units) if (x.alive && x.side === 'player') { x.hp = Math.min(x.mhp, x.hp + Math.round(x.mhp * v)); x.mp = Math.min(x.mmp, x.mp + Math.round(x.mmp * 0.5)); }
+      if (k === 'morale') for (const x of B.units) if (x.alive && x.side === 'player') { x.buffs = x.buffs.filter(b => b.kind !== 'atk'); x.buffs.push({ kind: 'atk', mult: 1.2, turns: 2 }); }
+      if (k === 'hurt' && u && u.alive) u.hp = Math.max(1, u.hp - Math.round(u.mhp * v));
+    }
+  };
+  E.bossFlee = function (B) {
+    const b = B.map.bossFlee && B.units.find(u => u.boss && u.alive && u.hp < u.mhp * 0.3);
+    if (b) { b.alive = false; b.fled = true; return b; }
+    return null;
   };
 
   E.serialize = B => JSON.stringify({ ...B, map: undefined });
