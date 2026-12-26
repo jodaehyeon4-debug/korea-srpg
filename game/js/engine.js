@@ -57,6 +57,8 @@
     if (spec.hesitate) u.hesitate = spec.hesitate;
     if (spec.noEscape) u.noEscape = true;
     if (spec.name) u.name = spec.name;
+    if (spec.portrait) { u.portrait = spec.portrait; u.named = true; }
+    if (spec.note) u.note = spec.note;
     if (spec.carry) E.applyCarry(u, spec.carry);
     E.recalc(u, true);
     return u;

@@ -106,7 +106,7 @@
     units: [
       { id: 'won_gyun', side: 'player', x: 11, y: 4, noEscape: true },
       { id: 'yi_eokgi', side: 'player', x: 12, y: 4, noEscape: true },
-      { id: 'chungcheong', side: 'player', x: 11, y: 3, uid: 'choi', noEscape: true },
+      { id: 'chungcheong', side: 'player', x: 11, y: 3, uid: 'choi', noEscape: true, portrait: 'p_choi_ho' },
       { id: 'joseon_fleet', side: 'player', x: 12, y: 5, uid: 'cf1' },
       { id: 'joseon_fleet', side: 'player', x: 11, y: 6, uid: 'cf2' },
       { id: 'bae_seol', side: 'player', x: 11, y: 7 },
@@ -147,7 +147,7 @@
     units: [
       { id: 'yi_sunsin', side: 'player', x: 7, y: 7 },
       { id: 'an_wi', side: 'player', x: 4, y: 7, hesitate: 3 },
-      { id: 'joseon_fleet', side: 'player', x: 3, y: 6, uid: 'mf1', hesitate: 3, name: '김응함(중군장)' },
+      { id: 'joseon_fleet', side: 'player', x: 3, y: 6, uid: 'mf1', hesitate: 3, name: '김응함(중군장)', portrait: 'p_kim_eungham', note: '명량 해전의 중군장. 처음에는 머뭇거리다 이순신의 꾸짖음을 듣고 싸움에 뛰어들었다.' },
       { id: 'joseon_fleet', side: 'player', x: 3, y: 8, uid: 'mf2', hesitate: 3 },
       { id: 'joseon_fleet', side: 'player', x: 2, y: 7, uid: 'mf3', hesitate: 3 },
       { id: 'joseon_fleet', side: 'player', x: 4, y: 5, uid: 'mf4', hesitate: 3 },
@@ -184,7 +184,7 @@
     },
     units: [
       { id: 'joseon_fleet', side: 'player', x: 2, y: 4, uid: 'nf1' },
-      { id: 'joseon_fleet', side: 'player', x: 1, y: 7, uid: 'nf2', name: '이영남(가리포첨사)' },
+      { id: 'joseon_fleet', side: 'player', x: 1, y: 7, uid: 'nf2', name: '이영남(가리포첨사)', portrait: 'p_yi_yeongnam_adm', note: '1592년에 원균의 전갈을 들고 왔던 그 장수. 가리포첨사로 노량에서 싸우다 전사했다.' },
       { id: 'chen_lin', side: 'ally', x: 8, y: 5 },
       { id: 'deng', side: 'ally', x: 9, y: 7 },
       { id: 'ming_fleet', side: 'ally', x: 7, y: 4, uid: 'mg1' },

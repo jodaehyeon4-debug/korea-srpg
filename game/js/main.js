@@ -425,7 +425,7 @@
       // 병력 막대 + 이름(이름난 장수만)
       const bw = CELL - 8, bx = p.x + 4, by = p.y + CELL - 6, r = u.hp / u.mhp; g.fillStyle = '#05070c'; g.fillRect(bx - 1, by - 1, bw + 2, 6);
       g.fillStyle = r > .5 ? '#7fe05c' : r > .25 ? '#f5c542' : '#ff5238'; g.fillRect(bx, by, Math.max(1, bw * r), 4); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(bx, by, Math.max(1, bw * r), 1.3);
-      if (u.portrait && !u.dummy && u.role !== 'grunt' && !(D.officers[u.id] || {}).generic && u.id !== 'jp_cmd_big') { const nm = (D.officers[u.id] || {}).tag || u.name.replace(/\(.*\)/, '').trim().split(' ')[0]; if (nm.length <= 5) tag(nm, cx, by - 3, done ? '#b9bec5' : u.side === 'enemy' ? '#ffd0c6' : '#eaf4ff', 10.5, 'center'); }
+      if (u.portrait && !u.dummy && u.role !== 'grunt' && (u.named || !(D.officers[u.id] || {}).generic) && u.id !== 'jp_cmd_big') { const nm = (D.officers[u.id] || {}).tag || u.name.replace(/\(.*\)/, '').trim().split(' ')[0]; if (nm.length <= 5) tag(nm, cx, by - 3, done ? '#b9bec5' : u.side === 'enemy' ? '#ffd0c6' : '#eaf4ff', 10.5, 'center'); }
       let ty = p.y + 11; const badge = (t, c) => { tag(t, R ? p.x + 2 : p.x + CELL - 2, ty, c, 10.5, R ? 'left' : 'right'); ty += 11; };
       if (u.hesitate && B.turn < u.hesitate && !B.flags.resolve) badge(R ? '허둥' : '망설임', '#ffdc7a');
       if (u.anchored && R && u.family !== 'jp_land') badge('⚓', '#e8eef8');
@@ -594,7 +594,7 @@ const go = goalNow(), T = $('turnInfo');
       ${u.acc ? `<tr><td>보물</td><td colspan="3">${u.acc} — ${D.items[u.acc].desc}</td></tr>` : ''}
       <tr><td>책략</td><td colspan="3">${st.length ? st.map(n => (D.strategies[n].fantasy ? '✦' : '') + n).join(', ') : '없음'}</td></tr>
       <tr><td>상태</td><td colspan="3">${u.buffs.length ? u.buffs.map(b => ({ atk: '학익진(공격+20%)', hit: '연기(명중−20%)', confuse: '혼란' })[b.kind] + ` ${b.turns}턴`).join(', ') : '보통'}</td></tr></table>
-      ${D.officers[u.id].note ? `<p class="small">${D.officers[u.id].note}</p>` : ''}</div></div>`);
+      ${(u.note || D.officers[u.id].note) ? `<p class="small">${(u.note || D.officers[u.id].note)}</p>` : ''}</div></div>`);
   }
   function conditions() {
     const m = B.map;
