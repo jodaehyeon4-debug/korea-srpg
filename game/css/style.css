@@ -64,7 +64,7 @@ button.ico.warn{background:linear-gradient(180deg,#8a3a2c,#4a1f18)}
 .small{font-size:11px;color:var(--ink2)}
 /* 병력 게이지 창 (공격 연출) */
 #hpWin{position:absolute;z-index:8;min-width:230px;padding:6px 10px;background:linear-gradient(180deg,var(--win2),var(--win));border:2px solid var(--edge);box-shadow:0 0 0 2px #000;font-size:13px}
-#hpWin .row{display:grid;grid-template-columns:72px 1fr 52px;gap:6px;align-items:center;margin:2px 0}
+#hpWin .row{display:grid;grid-template-columns:auto 110px 44px;white-space:nowrap;gap:6px;align-items:center;margin:2px 0}
 #hpWin .bar{height:9px}
 /* 턴 시작 띠 */
 #phaseBand{position:absolute;left:0;right:0;top:42%;z-index:9;text-align:center;padding:10px 0;font-size:30px;font-weight:bold;color:#fff3c4;font-family:"Batang","바탕",serif;text-shadow:2px 2px 0 #000;background:linear-gradient(90deg,transparent,rgba(20,40,80,.88) 25%,rgba(20,40,80,.88) 75%,transparent);animation:band .9s ease-out;pointer-events:none}
@@ -392,3 +392,39 @@ button.ico.ready{background:linear-gradient(180deg,#d8542f,#8a2412);animation:re
   #battle:not(.wide) #terrStat{display:none}
   #battle:not(.wide) .tb-icons .ico{padding-left:5px;padding-right:5px}
 }
+/* 결과 화면 */
+#modal.result .modal-card{width:min(720px,94vw);padding:0 0 18px}
+#modal.result #modalBody>*:not(.rs-top){margin-left:28px;margin-right:28px}
+#modal.result .modal-btns{padding:0 28px}
+.rs-top{position:relative;height:158px;overflow:hidden;border-bottom:2px solid var(--edge);background:#0d1622}
+.rs-top::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(10,16,26,.88) 0,rgba(10,16,26,.5) 48%,rgba(120,70,14,.3)),var(--bg) 60% 55%/cover}
+.rs-top.sad::before{background:linear-gradient(90deg,rgba(8,14,26,.92),rgba(18,30,54,.62)),var(--bg) 60% 55%/cover}
+.rs-top.lose::before{background:linear-gradient(90deg,rgba(10,10,14,.92),rgba(40,16,14,.72)),var(--bg) 60% 55%/cover;filter:grayscale(.6)}
+.rs-top img{position:absolute;right:28px;bottom:0;height:150px;border:1px solid var(--edge);border-bottom:0}
+.rs-word{position:absolute;left:28px;top:24px;font-family:"GameTitle","Batang",serif;font-size:58px;line-height:1.1;color:#ffe7a3;text-shadow:0 3px 0 #3a1a06,0 0 22px rgba(0,0,0,.7);animation:rsWord .45s cubic-bezier(.2,.9,.3,1.2) both}
+.rs-top.sad .rs-word,.rs-top.lose .rs-word{color:#dfe6ee;text-shadow:0 3px 0 #10141c}
+@keyframes rsWord{from{transform:scale(1.7);opacity:0;transform-origin:0 50%}}
+.rs-sub{position:absolute;left:30px;top:104px;color:#f3ead2;font-size:16px;text-shadow:0 1px 4px #000}
+.rs-num{display:grid;grid-template-columns:repeat(3,1fr);margin-top:14px;text-align:center;font-size:14px;color:var(--ink2)}
+.rs-num>div+div{border-left:1px solid var(--edge2)}
+.rs-num b{display:block;font-size:30px;line-height:1.2;color:var(--ink)}.rs-num i{font-style:normal;font-size:17px;color:var(--ink2);margin-left:2px}
+.rs-goal{list-style:none;padding:0!important;margin-top:12px!important}
+.rs-goal li{padding:3px 0 3px 28px;position:relative;font-size:16px}
+.rs-goal li::before{content:"";position:absolute;left:4px;top:10px;width:11px;height:11px;transform:rotate(45deg);border:1.5px solid #77869a}
+.rs-goal li.ok::before{background:#ffd65a;border-color:#fff1cf}.rs-goal li.no{color:var(--ink2)}
+.rs-loot{display:flex;gap:12px;align-items:baseline;padding:7px 12px;margin-top:6px;background:rgba(200,162,74,.12);border:1px solid var(--edge2)}
+.rs-loot b{white-space:nowrap;color:var(--gold);font-size:16px}.rs-loot span{font-size:14px}
+/* 엔딩 */
+#modal.ending{background:linear-gradient(90deg,rgba(14,18,28,.94) 0,rgba(14,18,28,.82) 46%,rgba(14,18,28,.12) 78%),url(../assets/ev/memorial.png) 50% 45%/cover;justify-content:flex-start}
+#modal.ending .modal-card{background:none;border:0;box-shadow:none;width:min(640px,94vw);max-height:100vh;margin-left:4vw;animation:rsIn 1s both}
+@keyframes rsIn{from{opacity:0}}
+#modal.ending h2{font-size:36px}#modal.ending .modal-btns{justify-content:flex-start}
+.ed-line{list-style:none;margin:10px 0;padding:0}
+.ed-line li{display:grid;grid-template-columns:70px 150px 1fr;gap:12px;align-items:baseline;padding:5px 0 5px 20px;position:relative;border-left:2px solid #4a5a70;margin-left:6px;color:var(--ink2);font-size:15px}
+.ed-line li::before{content:"";position:absolute;left:-7px;top:12px;width:10px;height:10px;border-radius:50%;background:#33435a;border:1px solid #77869a}
+.ed-line li.ok::before{background:#ffd65a}.ed-line li.ok b{color:#fff3d2}.ed-line b{font-size:17px}
+.ed-ask{padding-left:20px}.ed-ask li{font-size:18px;line-height:1.7;margin:10px 0}
+/* 설정 단추 */
+.setting-row button{font-size:15px;padding:6px 14px;color:var(--ink);background:#22344c;border:1px solid var(--edge2)}
+.setting-row button:hover{filter:brightness(1.25)}
+.setting-row button.sel{color:#fff3d2;background:#8a5a1c;border-color:var(--edge);font-weight:bold}

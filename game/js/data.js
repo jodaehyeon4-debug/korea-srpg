@@ -120,7 +120,7 @@
     },
     hansan: {
       title: '한산도 대첩',
-      autoLevel: true,   // 조조전식: 적 레벨 = 아군 평균 −2(잡병)/+2(장수)/+4(대장)
+      autoLevel: true, enemyBoost: { hard: 0.96 },   // 조조전식: 적 레벨 = 아군 평균 −2(잡병)/+2(장수)/+4(대장)
       date: '1592년(선조 25) 음력 7월 8일',
       image: 'assets/maps/hansan.png',
       w: 18, h: 18,
