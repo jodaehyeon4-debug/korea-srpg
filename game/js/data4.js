@@ -284,4 +284,6 @@
   D.stage.haengju = { x: 0.5, y: 0.55 };
   const at = D.chapters.findIndex(c => c.id === 'chilcheon');
   D.chapters.splice(at, 0, { id: 'haengju', title: '막간 행주대첩 (육지의 싸움)', date: '1593년 2월 12일', map: 'haengju', prologue: 'hPrologue', bg0: 'deck', after: 'hAfter', fixed: true });
+  /* 같은 옷을 입은 장수가 나란히 서지 않도록 저마다의 옷빛 (assets/sprites/이름.png) */
+  for (const id of ['yi_eokgi', 'won_gyun', 'bae_seol', 'eo_yeongdam', 'jeong_un', 'gwon_jun', 'yi_eonryang', 'song_hurip', 'na_daeyong', 'yi_unryong', 'an_wi', 'yi_yeongnam', 'wakisaka', 'kuki', 'kato', 'kurushima', 'todo', 'ukita', 'kobayakawa', 'kikkawa', 'kuroda', 'ishida', 'konishi', 'jeong_tak']) if (D.officers[id]) D.officers[id].sp = id;
 })(typeof window !== 'undefined' ? window : globalThis);

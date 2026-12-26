@@ -574,10 +574,12 @@
   ];
 
   /* ── 이벤트 맵 무대: 인물이 설 자리(그림 너비·높이에 대한 비율) ── */
+  // x, y: 인물이 서는 자리(그림 너비·높이의 비율), ex: 곁에 선 병사의 자리
   D.stage = {
-    court: { x: 0.5, y: 0.62 }, base: { x: 0.5, y: 0.6 }, base_night: { x: 0.5, y: 0.6 }, deck: { x: 0.5, y: 0.55 }, camp_night: { x: 0.5, y: 0.62 },
-    flee: { x: 0.5, y: 0.6 }, uiju: { x: 0.5, y: 0.62 }, jp_camp: { x: 0.5, y: 0.6, extra: 'ashigaru' }, after: { x: 0.5, y: 0.55 },
-    prison: { x: 0.45, y: 0.6, extra: 'soldier' }, road: { x: 0.42, y: 0.6 }, tongje: { x: 0.48, y: 0.42, extra: 'soldier' }, byeokpa: { x: 0.42, y: 0.5, extra: 'soldier' },
-    noryang_deck: { x: 0.55, y: 0.45 }, memorial: { x: 0.45, y: 0.55 },
+    court: { x: 0.5, y: 0.66, ex: [] }, base: { x: 0.42, y: 0.58, ex: [[0.25, 0.47], [0.6, 0.47]] }, base_night: { x: 0.42, y: 0.58, ex: [[0.25, 0.47], [0.6, 0.47]] },
+    deck: { x: 0.5, y: 0.55, ex: [[0.36, 0.45], [0.83, 0.4]] }, camp_night: { x: 0.5, y: 0.62 }, flee: { x: 0.5, y: 0.8 }, uiju: { x: 0.5, y: 0.62 },
+    jp_camp: { x: 0.42, y: 0.52, extra: 'ashigaru', ex: [[0.26, 0.54], [0.565, 0.54]] }, after: { x: 0.5, y: 0.55, ex: [] },
+    prison: { x: 0.45, y: 0.6, extra: 'soldier', ex: [[0.24, 0.63], [0.68, 0.52]] }, road: { x: 0.43, y: 0.62 }, tongje: { x: 0.56, y: 0.55, extra: 'soldier', ex: [[0.47, 0.42]] },
+    byeokpa: { x: 0.42, y: 0.5, extra: 'soldier' }, noryang_deck: { x: 0.47, y: 0.58 }, memorial: { x: 0.52, y: 0.67 },
   };
 })(typeof window !== 'undefined' ? window : globalThis);
