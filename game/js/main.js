@@ -53,7 +53,7 @@
   function clearBattleUI() { try { hideMenu(); hideForecast(); hpWin(null); } catch (e) { } anim.clear(); fx.length = 0; dangerCache = { key: '', cells: [] }; }
   async function resumeSave(d) {
     if (!d) return; clearBattleUI();
-    diff = d.diff || diff; chosenPlan = d.plan || chosenPlan; TUT = null; $('deployBar').classList.add('hidden'); if (ui) ui.mode = 'idle';
+    BK.clearBL(); diff = d.diff || diff; chosenPlan = d.plan || chosenPlan; TUT = null; $('deployBar').classList.add('hidden'); if (ui) ui.mode = 'idle';
     if (d.kind === 'story') return runStory(d);
     if (d.kind === 'battle') { await startBattle(E.deserialize(d.b)); toast('이어서 합니다'); return; }
     if (d.kind === 'after') { B = E.deserialize(d.b); prepView(); return runAfter(d.i || 0); }
@@ -67,15 +67,19 @@
     resumeSave(saveRead(r));
   }
   let typing = null;
+  /* 저절로 넘기기: 글이 다 나온 뒤 글 길이만큼 기다렸다가 다음으로 */
+  let autoOn = false, autoT = null;
+  function autoPlan(el) { clearTimeout(autoT); if (!autoOn || !el) return; const n = el.textContent.length, go = () => { if (!autoOn || $('dialog').classList.contains('hidden')) return; if (typing || document.querySelector('.logv') || !$('modal').classList.contains('hidden')) { autoT = setTimeout(go, 300); return; } $('dialog').click(); }; autoT = setTimeout(go, 900 + n * ({ slow: 105, normal: 84, fast: 66, now: 60 }[SET.tspd] || 84)); }
+  function autoToggle() { autoOn = !autoOn; $('btnAuto').classList.toggle('sel', autoOn); $('btnAuto').textContent = autoOn ? '저절로 넘기는 중' : '저절로 넘기기'; clearTimeout(autoT); if (autoOn) autoPlan($('dlgText').offsetParent && getComputedStyle($('dlgText')).visibility !== 'hidden' ? $('dlgText') : document.querySelector('#sceneBubble:not(.hidden) .bt,#bubble:not(.hidden) .bt')); }
   function typeOut(el) {
     if (typing) { clearInterval(typing.id); typing = null; }
-    if (!el || SET.speed !== 'normal') return;
+    autoPlan(el); if (!el || SET.tspd === 'now') return;
     const nodes = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); while (w.nextNode()) nodes.push([w.currentNode, w.currentNode.data]);
     const total = nodes.reduce((a, n) => a + n[1].length, 0); let k = 0;
     el.style.minHeight = el.offsetHeight + 'px'; el.style.minWidth = Math.min(el.offsetWidth, 700) + 'px';
     const put = () => { let left = k; for (const [n, t] of nodes) { n.data = t.slice(0, Math.max(0, left)); left -= t.length; } };
     const end = () => { k = total; put(); clearInterval(typing && typing.id); typing = null; el.style.minHeight = el.style.minWidth = ''; };
-    put(); typing = { end, id: setInterval(() => { k += 1; if (k >= total) return end(); put(); }, 24) };
+    put(); typing = { end, id: setInterval(() => { k += 1; if (k >= total) return end(); put(); }, { slow: 42, normal: 24, fast: 12 }[SET.tspd] || 24) };
   }
   function glossify(t) { return t.replace(/^【([^】]+)】\s*/, (m, k) => `<b class="stag${/각색|상상/.test(k) ? ' g' : /이야기|작전/.test(k) ? ' t' : ''}">${k}</b>`).replace(/\[([^\]]+)\]/g, (m, w) => `<span class="gl" data-w="${w}">${w}</span>`); }
   function say(lines, onCard) {
@@ -95,11 +99,11 @@
         while (i < lines.length && (lines[i].card || lines[i].bg) && !skipping) {
           const c = lines[i];
           if (c.bg) setSceneBg(c.bg);
-          if (c.card) { stageCast(lines, i + 1); if (onCard && !skipping) onCard(i); i++; showCard(c, step); return; }
+          if (c.card) { stageCast(lines, i + 1); if (onCard && !skipping) onCard(i); BK.log(c); i++; showCard(c, step); return; }
           i++;
         }
         if (i >= lines.length) { bubble(null); sceneBubble(null); stageClear(); dlg.querySelector('.dlg-box').style.visibility = ''; dlg.classList.add('hidden'); document.removeEventListener('keydown', key); dlg.onclick = null; resolve(); return; }
-        const l = lines[i++];
+        const l = lines[i++]; BK.log(l);
         const narr = l.who === 'narr';
         const onMap = B && $('battle').classList.contains('on') && !narr && B.units.find(u => u.alive && u.id === l.who);
         bubble(onMap ? { u: onMap, l } : null);
@@ -118,7 +122,7 @@
         } else { pL.classList.remove('on'); pR.classList.remove('on'); }
         S.play('cursor'); typeOut($('dlgText'));
       }
-      function key(e) { if (!$('card').classList.contains('hidden')) return; if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); step(); } }
+      function key(e) { if (document.querySelector('.logv') || !$('modal').classList.contains('hidden')) return; if (!$('card').classList.contains('hidden')) return; if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); step(); } }
       $('bubble').onclick = e => { const gl = e.target.closest('.gl'); if (gl) { e.stopPropagation(); toast(`${gl.dataset.w}: ${D.glossary[gl.dataset.w] || ''}`, 4200); return; } step(); };
       dlg.onclick = e => {
         const gl = e.target.closest('.gl');
@@ -130,11 +134,13 @@
     });
   }
 
+  AIR.mount();
+  const AMB = { camp_night: 'a_fire', uiju: 'a_field', flee: 'a_rain', court: null, prison: 'a_wind', road: 'a_wind', memorial: 'a_wind', haengju: 'a_field', jp_camp: 'a_sea', base_night: 'a_night', byeokpa: 'a_night', noryang_deck: 'a_night' };
   const SAD = ['flee', 'prison', 'memorial', 'road', 'camp_night', 'base_night', 'uiju'];
   function setSceneBg(name) {
-    stageBox.bg = name; if (!IMG['ev_' + name]) loadImg('ev_' + name, `assets/ev/${name}.png`).then(stageBox);
+    stageBox.bg = name; if (!IMG['ev_' + name]) loadImg('ev_' + name, `assets/ev/${name}.png`).then(() => { stageBox(); AIR.set(name, IMG['ev_' + name]); }); else AIR.set(name, IMG['ev_' + name]);
     const sc = $('scene'), url = `url(assets/ev/${name}.png)`; sc.querySelector('.scene-bg').style.backgroundImage = url; sc.querySelector('.scene-fill').style.backgroundImage = url;
-    if (!$('battle').classList.contains('on')) { show('scene'); S.music(SAD.includes(name) ? 'sad' : 'story'); }
+    if (!$('battle').classList.contains('on')) { show('scene'); S.music(SAD.includes(name) ? 'sad' : 'story'); S.ambient(AMB[name] || 'a_sea'); }
     stageBox();
   }
   /* ── 조조전식 이벤트 맵: 장면 속 인물(작은 도트)이 걸어 들어와 서고, 말하는 사람이 들썩임 ── */
@@ -174,11 +180,11 @@
   let cardCancel = null;
   function showCard(c, next) {
     const el = $('card'); el.querySelector('.card-title').textContent = c.card; el.querySelector('.card-tag').textContent = c.tag || '';
-    el.classList.remove('hidden'); $('app').classList.add('carding'); S.play('phase');
+    el.classList.remove('hidden'); $('app').classList.add('carding'); S.play('card');
     const off = () => { clearTimeout(tm); el.onclick = null; document.removeEventListener('keydown', k2); cardCancel = null; $('app').classList.remove('carding'); };
     const done = () => { el.classList.add('hidden'); off(); next(); };
     const k2 = e => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); done(); } };
-    const tm = setTimeout(() => { el.onclick = done; document.addEventListener('keydown', k2); }, 250);
+    const tm = setTimeout(() => { el.onclick = done; document.addEventListener('keydown', k2); if (autoOn) setTimeout(() => { if (cardCancel === off && autoOn) done(); }, 2600); }, 250);
     cardCancel = off;
   }
   /* 이어하기: 건너뛴 앞부분의 마지막 배경을 먼저 깔아 둠 */
@@ -223,8 +229,10 @@
     c.querySelector('.cut-text').textContent = text; c.classList.remove('hidden');
     await wait(900); c.classList.add('hidden');
   }
-  const SET = Object.assign({ speed: 'normal', zoom: true, dangerAlways: false, confirmEnd: true, sound: true, music: 'on' }, (() => { try { return JSON.parse(localStorage.getItem('isunsin_settings') || '{}'); } catch (e) { return {}; } })());
+  const SET = Object.assign({ speed: 'normal', zoom: true, dangerAlways: false, confirmEnd: true, v_sfx: 80, v_music: 60, v_amb: 60, duel: 'mine', sea: true, soft: false, text: 'normal', tspd: 'normal' }, (() => { try { return JSON.parse(localStorage.getItem('isunsin_settings') || '{}'); } catch (e) { return {}; } })());
+  if (SET.sound === false) SET.v_sfx = 0; if (SET.music === 'low') SET.v_music = 25; if (SET.music === 'off') SET.v_music = 0; delete SET.sound; delete SET.music;   // 예전 설정 옮기기
   const saveSet = () => { try { localStorage.setItem('isunsin_settings', JSON.stringify(SET)); } catch (e) { } };
+  const BK = BOOK({ D, E, S, $, modal, toast, SET, saveSet, campRead: () => campRead(), campWrite: c => campWrite(c), portraitSrc, rules: `<h3>상성 (받는 피해)</h3><p class="small">판옥선 포격은 일본 배에 강하고(×1.25~1.5), 일본 배는 가까이 붙어 '등선 공격'을 하면 판옥선에 강합니다(×1.3). 거북선은 덮개 덕분에 등선 공격을 거의 받지 않습니다(×0.6). 판옥선은 사거리 2~3이라 바로 붙은 적에게 반격하지 못하니 거리를 지키세요.</p><h3>전투 규칙</h3><ul><li>피해 = (공격력 − 방어력)÷2 + 레벨 + 25 를 바탕으로, 상성·지형·학익진 등을 곱함</li><li>명중·쌍격은 순발력의 '비율', 필살은 사기의 '비율'로 정해짐(2배 이상 차이 나면 크게 오름)</li><li>반격은 피해 80%, 반격에는 쌍격 없음. 혼란에 빠진 적은 반격 못 하고 공격이 반드시 맞음</li><li>이름난 장수는 저마다 특기가 하나씩 있음. 부대를 고르면 왼쪽에 보임</li><li>옮길 칸에 커서를 올리면 다음 차례에 그 칸을 칠 수 있는 적이 몇 부대인지 알려 줌</li><li>지형에 따라 능력이 90~110%로 바뀜. 포구에서는 매 턴 병력 15% 회복</li><li>경험치: 공격 8(레벨 차 보정), 적을 쓰러뜨리면 ×4, 적 대장이면 다시 ×2 — 막타를 누구에게 줄지 생각하세요</li><li>장비는 쓸수록 경험이 쌓여 레벨업(무기: 맞히면 +3, 방어구: 맞으면 +4)</li></ul>`, changed: k => { if (B) { updateTop(); dangerCache.key = ''; } if (k === 'speed') $('btnFast').classList.toggle('on', SET.speed !== 'normal'); } });
   const SPEED = { normal: 1, fast: 3, skip: 12 }, SPEED_NAME = { normal: '보통', fast: '빠름', skip: '생략' };
   const wait = ms => new Promise(r => setTimeout(r, B && B.phase !== 'player' ? ms / SPEED[SET.speed] : (SET.speed === 'normal' ? ms : ms / 1.6)));
 
@@ -251,13 +259,29 @@
   // 맵 좌표 → 화면에 그려지는 맵 좌표 (맵 밖이 보이지 않게 가장자리에서 멈춤)
   const camAt = (z, x, y) => ({ z, ox: Math.min(0, Math.max(MW() * (1 - z), MW() / 2 - x * z)), oy: Math.min(0, Math.max(MH() * (1 - z), MH() / 2 - y * z)) });
   const shake = (a, ms) => { shakeA = a; shakeT = performance.now() + (ms || 260); };
+  /* 살아 있는 바다(sea.js)에 넘길 것: 배 자리, 불빛 */
+  const seaOn = () => SET.sea !== false && window.SEA && SEA.ready(B.mapId);
+  const lights = [];   // 포화·불빛: { x, y, r, a, c, t0, dur }
+  const glow = (x, y, r, a, c, dur, delay) => lights.push({ x, y, r, a, c: c || [1, .62, .25], t0: performance.now() + (delay || 0), dur });
+  function seaFrame(T) {
+    const ships = [], li = [], dark = { '밤': 1, '새벽': .5 }[B.map.weather] || 0;
+    for (const u of B.units) { const sink = anim.has(u.uid + ':sink'); if (!u.alive && !sink) continue; const mv = anim.get(u.uid), x = (mv ? mv.x : u.x * CELL) + 24, y = (mv ? mv.y : u.y * CELL) + 32;
+      const land = B.map.land || u.family === 'jp_land'; if (!land) ships.push([x, y, mv ? 1 : .12, u.x * 2.1 + u.y * 1.3]);
+      if (dark && !sink) li.push([x + (u.side === 'enemy' ? -6 : 6), y - 14, 58, dark * (.34 + .05 * Math.sin(T / 130 + u.x * 3) + .03 * Math.sin(T / 47 + u.y)), u.side === 'enemy' ? [1, .55, .28] : [1, .74, .38]]);
+      if (!land && u.alive && u.hp < u.mhp * .35) li.push([x, y - 10, 62, .42 + .12 * Math.sin(T / 60 + u.x), [1, .5, .16]]); }
+    for (const k in B.tiles || {}) { const [a, b] = k.split(',').map(Number); li.push([a * CELL + 24, b * CELL + 28, 96, .6 + .12 * Math.sin(T / 70 + a), [1, .5, .16]]); }
+    for (const f of fx) if (f.kind === 'boom' || f.kind === 'fire') { const k = (T - f.t0) / f.dur; if (k >= 0 && k < 1 && li.length < 23) li.push([f.x, f.y, (f.r || 12) * 6, (f.kind === 'boom' ? 1 : .25) * (1 - k), [1, .62, .28]]); }
+    for (let i = lights.length - 1; i >= 0; i--) { const q = lights[i], k = (T - q.t0) / q.dur; if (k >= 1) { lights.splice(i, 1); continue; } if (k >= 0) li.push([q.x, q.y, q.r, q.a * (1 - k) * (1 - k), q.c]); }
+    const c = B.map.current, n = c && E.currentNow(B);
+    return SEA.draw({ id: B.mapId, T, weather: B.map.weather, ships, lights: li, flow: n ? [n.dx || 0, n.dy || 0] : null, zone: c ? [c.x0 * CELL, c.y0 * CELL, (c.x1 + 1) * CELL, (c.y1 + 1) * CELL] : null });
+  }
   function mapLayer() {
     const MI = IMG['map_' + B.mapId]; if (!MI) return null;
-    const tk = B.mapId + JSON.stringify(B.tiles || 0);
+    const tk = B.mapId + seaOn() + JSON.stringify(B.tiles || 0);
     if (mapCache && mapCache.id === tk && mapCache.width === cv.width) return mapCache;
-    const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; c.id = tk;
-    const x = c.getContext('2d'); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(MI, 0, 0, c.width, c.height);
-    x.fillStyle = 'rgba(8,20,40,.10)'; x.fillRect(0, 0, c.width, c.height);   // 배가 도드라지게 바탕을 살짝 가라앉힘
+    const c = document.createElement('canvas'), live = seaOn(); c.width = cv.width; c.height = cv.height; c.id = tk; c.live = live;
+    const x = c.getContext('2d'); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+    if (!live) { x.drawImage(MI, 0, 0, c.width, c.height); x.fillStyle = 'rgba(8,20,40,.10)'; x.fillRect(0, 0, c.width, c.height); }   // 배가 도드라지게 바탕을 살짝 가라앉힘
     if (B.map.land) fortLayer(x);
     return mapCache = c;
   }
@@ -300,14 +324,16 @@
     x.restore();
   }
   /* 배 그림: 진영색 테두리를 두른 그림을 한 번만 만들어 두고 다시 씀 */
-  function shipSprite(u, done) {
-    const art = D.classes[u.cls].sprite || u.family, key = art + '|' + u.side + '|' + done; if (shipCache.has(key)) return shipCache.get(key);
-    const im = IMG['u_' + art]; if (!im) return null;
-    const k = Math.min(0.56, 53 / im.height, 57 / im.width) * RS, w = im.width * k, h = im.height * k, pad = Math.ceil(4 * RS);
+  const FRN = 6, FRP = 6;   // 여섯 장면, 사방 여백
+  const faceOf = u => u.face || (u.side === 'enemy' ? -1 : 1);
+  function shipSprite(u, done, fr) {
+    const art = D.classes[u.cls].sprite || u.family, flip = faceOf(u) < 0 && u.family !== 'jp_land', key = art + '|' + u.side + '|' + done + '|' + fr + flip; if (shipCache.has(key)) return shipCache.get(key);
+    const im = IMG['u_' + art]; if (!im) return null; const iw = im.width / FRN, ih = im.height;
+    const k = Math.min(0.56, 53 / (ih - FRP * 2), 57 / (iw - FRP * 2)) * RS, w = iw * k, h = ih * k, pad = Math.ceil(4 * RS);
     const mk = () => { const c = document.createElement('canvas'); c.width = Math.ceil(w) + pad * 2; c.height = Math.ceil(h) + pad * 2; return c; };
     const base = mk(), bx = base.getContext('2d'); bx.imageSmoothingQuality = 'high';
-    if (u.side === 'enemy' && u.family !== 'jp_land') { bx.translate(base.width, 0); bx.scale(-1, 1); }
-    bx.drawImage(im, pad, pad, w, h);
+    if (flip) { bx.translate(base.width, 0); bx.scale(-1, 1); }
+    bx.drawImage(im, fr * iw, 0, iw, ih, pad, pad, w, h);
     const sil = col => { const c = mk(), x = c.getContext('2d'); x.drawImage(base, 0, 0); x.drawImage(base, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height); return c; };
     const out = mk(), o = out.getContext('2d'), ring = (c, rad) => { for (let i = 0; i < 12; i++) o.drawImage(c, Math.cos(i * Math.PI / 6) * rad, Math.sin(i * Math.PI / 6) * rad); };
     ring(sil(done ? '#70767e' : SIDE_LIT[u.side]), 2.1 * RS); ring(sil('#0a0d14'), 1 * RS);
@@ -320,15 +346,21 @@
     g.globalAlpha = 1;
   }
   function tag(t, x, y, col, size, align) { g.font = `bold ${size || 11}px "UI","Malgun Gothic",sans-serif`; g.textAlign = align || 'left'; g.lineWidth = 3.2; g.lineJoin = 'round'; g.strokeStyle = 'rgba(6,8,14,.92)'; g.strokeText(t, x, y); g.fillStyle = col; g.fillText(t, x, y); g.textAlign = 'left'; }
+  /* 느린 컴퓨터: 화면이 오래 버벅이면 물결을 드물게 그리고, 그래도 느리면 멈춘 지도로 바꿈 */
+  const perf = { last: 0, slow: 0, n: 0 };
+  function pace(T) {
+    const d = T - perf.last; perf.last = T; if (!seaOn() || d > 400 || document.hidden) return; perf.slow = perf.slow * .97 + d * .03; if (++perf.n < 150 || perf.slow < 46) return;
+    perf.n = 0; if (!SEA.gap || SEA.gap < 60) { SEA.gap = 95; perf.slow = 30; } else { SET.sea = false; saveSet(); BK.apply(); toast('컴퓨터가 힘들어해서 물결을 멈췄습니다. 설정에서 다시 켤 수 있어요.', 3600); }
+  }
   function draw() {
     requestAnimationFrame(draw);
     if (!B || !$('battle').classList.contains('on')) return;
-    const T = performance.now(); let sx = 0, sy = 0; if (T < shakeT) { const k = (shakeT - T) / 260; sx = Math.sin(T / 17) * shakeA * k; sy = Math.cos(T / 13) * shakeA * k; }
+    const T = performance.now(); pace(T); let sx = 0, sy = 0; if (T < shakeT) { const k = (shakeT - T) / 260; sx = Math.sin(T / 17) * shakeA * k; sy = Math.cos(T / 13) * shakeA * k; }
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height);
     camStep(T); const C = camAt(cam.z, cam.x, cam.y);
-    const ML = mapLayer(); if (ML) { g.setTransform(C.z, 0, 0, C.z, (C.ox + sx) * RS, (C.oy + sy) * RS); g.drawImage(ML, 0, 0); }
+    const ML = mapLayer(); if (ML) { g.setTransform(C.z, 0, 0, C.z, (C.ox + sx) * RS, (C.oy + sy) * RS); if (ML.live) { const q = seaFrame(T); if (q) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(q, 0, 0, cv.width, cv.height); } } if (!ML.live || B.map.land) g.drawImage(ML, 0, 0); }
     g.setTransform(RS * C.z, 0, 0, RS * C.z, (C.ox + sx) * RS, (C.oy + sy) * RS);
-    if (ML) glint(T); if (B.tiles) { for (const k in B.tiles) { const [a, b] = k.split(',').map(Number); for (let i = 0; i < 3; i++) { const q = (T / 900 + i / 3 + a * .3) % 1; g.fillStyle = `rgba(${200 - q * 120 | 0},${120 - q * 40 | 0},${60 + q * 20 | 0},${.5 * (1 - q)})`; g.beginPath(); g.arc(a * CELL + 14 + i * 9 + Math.sin(T / 300 + i) * 3, b * CELL + 26 - q * 30, 4 + q * 9, 0, 7); g.fill(); } } }
+    if (ML && !ML.live) glint(T); if (B.tiles) { for (const k in B.tiles) { const [a, b] = k.split(',').map(Number); for (let i = 0; i < 3; i++) { const q = (T / 900 + i / 3 + a * .3) % 1; g.fillStyle = `rgba(${200 - q * 120 | 0},${120 - q * 40 | 0},${60 + q * 20 | 0},${.5 * (1 - q)})`; g.beginPath(); g.arc(a * CELL + 14 + i * 9 + Math.sin(T / 300 + i) * 3, b * CELL + 26 - q * 30, 4 + q * 9, 0, 7); g.fill(); } } }
     if (ML) { }
     else { for (let y = 0; y < B.map.h; y++) for (let x = 0; x < B.map.w; x++) { g.fillStyle = { D: '#1f4f8c', S: '#3f86c9', R: '#556', L: '#4f7a3a', P: '#a08050' }[B.map.grid[y][x]]; g.fillRect(x * CELL, y * CELL, CELL, CELL); } }
     // 이름 붙은 구역
@@ -373,6 +405,8 @@
     const now = performance.now();
     for (let i = fx.length - 1; i >= 0; i--) {
       const f = fx[i]; const k = (now - f.t0) / f.dur; if (k >= 1) { fx.splice(i, 1); continue; } if (k < 0) continue;
+      if (f.kind === 'wake') { const e = 1 - (1 - k) * (1 - k), w = 7 + e * 15; g.globalAlpha = .75 * (1 - k); g.strokeStyle = '#e6f5f8'; g.lineWidth = 1.8 * (1 - k) + .5; for (const s of [-1, 1]) { g.beginPath(); if (f.dx) { g.moveTo(f.x - f.dx * 5, f.y + s * w * .42); g.lineTo(f.x + f.dx * 6, f.y + s * w * .30); } else { g.moveTo(f.x + s * w, f.y - f.dy * 5); g.lineTo(f.x + s * w * .75, f.y + f.dy * 5); } g.stroke(); } g.globalAlpha = 1; continue; }
+      if (f.kind === 'dust') { const e = 1 - (1 - k) * (1 - k); g.fillStyle = `rgba(214,190,146,${.45 * (1 - k)})`; g.beginPath(); g.arc(f.x, f.y - e * 8, 3 + e * 7, 0, 7); g.fill(); continue; }
       if (f.kind === 'num') { const pop = k < .12 ? .6 + k * 5 : 1.2 - Math.min(.2, (k - .12) * 1.5), sz = (f.big ? 28 : 21) * pop; g.globalAlpha = k > .75 ? (1 - k) * 4 : 1; g.font = `900 ${sz}px "UI","Malgun Gothic",sans-serif`; g.lineWidth = 5; g.lineJoin = 'round'; g.strokeStyle = '#0a0608'; g.fillStyle = f.color; g.textAlign = 'center'; const y = f.y - Math.min(1, k * 2.2) * 22; g.strokeText(f.text, f.x, y); g.fillText(f.text, f.x, y); g.textAlign = 'left'; g.globalAlpha = 1; }
       if (f.kind === 'smoke') { const e = 1 - (1 - k) * (1 - k), x = f.x + (f.vx || 0) * e, y = f.y + (f.vy == null ? -10 : f.vy) * e, R = 4 + e * 13, c = f.dark ? '62,56,54' : '226,226,222', a = .5 * (1 - k); const q = g.createRadialGradient(x - R * .25, y - R * .3, R * .1, x, y, R); q.addColorStop(0, `rgba(${c},${a})`); q.addColorStop(.6, `rgba(${c},${a * .7})`); q.addColorStop(1, `rgba(${c},0)`); g.fillStyle = q; g.beginPath(); g.arc(x, y, R, 0, 7); g.fill(); }
       if (f.kind === 'boom') { const R = f.r * (.35 + .65 * Math.sqrt(k)), a = 1 - k * k; g.save(); g.globalCompositeOperation = 'lighter'; const q = g.createRadialGradient(f.x, f.y, 0, f.x, f.y, R); q.addColorStop(0, `rgba(255,250,215,${a})`); q.addColorStop(.35, `rgba(255,196,84,${a * .9})`); q.addColorStop(.72, `rgba(226,82,24,${a * .6})`); q.addColorStop(1, 'rgba(120,30,10,0)'); g.fillStyle = q; g.beginPath(); g.arc(f.x, f.y, R, 0, 7); g.fill(); g.strokeStyle = `rgba(255,232,170,${a * .7})`; g.lineWidth = 1.4; for (let i = 0; i < 8; i++) { const w = i * .785 + f.x, r0 = R * (.5 + k * .5), r1 = R * (.8 + k * .8); g.beginPath(); g.moveTo(f.x + Math.cos(w) * r0, f.y + Math.sin(w) * r0); g.lineTo(f.x + Math.cos(w) * r1, f.y + Math.sin(w) * r1); g.stroke(); } g.restore(); }
@@ -414,10 +448,11 @@
     // 바닥 표시: 진영색 고리 (대장은 금빛 고리)
     g.fillStyle = SIDE_COL[u.side]; g.globalAlpha = alpha * (done ? .35 : .6); g.beginPath(); g.ellipse(cx, cy + 13, 22, 8.5, 0, 0, 7); g.fill();
     g.globalAlpha = alpha * (done ? .5 : 1); g.strokeStyle = lead ? '#ffd65a' : SIDE_LIT[u.side]; g.lineWidth = lead ? 2.4 : 1.4; g.stroke();
-    if (mv && !land) { g.strokeStyle = 'rgba(235,248,255,.75)'; g.lineWidth = 2; for (let i = 0; i < 3; i++) { g.beginPath(); g.ellipse(cx, cy + 15, 20 + i * 5 + (T / 60 % 5), 7 + i * 2, 0, .3, Math.PI - .3); g.stroke(); } }
+    if (mv && !land && !B.map.land && !seaOn()) { g.strokeStyle = 'rgba(235,248,255,.75)'; g.lineWidth = 2; for (let i = 0; i < 3; i++) { g.beginPath(); g.ellipse(cx, cy + 15, 20 + i * 5 + (T / 60 % 5), 7 + i * 2, 0, .3, Math.PI - .3); g.stroke(); } }
     g.globalAlpha = alpha;
-    const bob = land || u.dummy ? 0 : Math.sin(T / 520 + u.x * 1.7 + u.y) * 1.3, im = shipSprite(u, done);
-    if (im) { g.save(); g.translate(cx, cy - 3 + bob); if (rot) g.rotate(rot); g.imageSmoothingEnabled = true; g.drawImage(im, -im.kw / 2, -im.kh / 2, im.kw, im.kh); if (anim.has(u.uid + ':hit')) { const k = (T - anim.get(u.uid + ':hit')) / 260; if (k >= 1) anim.delete(u.uid + ':hit'); else { g.globalCompositeOperation = 'lighter'; g.globalAlpha = (1 - k) * .9; g.drawImage(im, -im.kw / 2, -im.kh / 2, im.kw, im.kh); } } g.restore(); }
+    const wob = u.x * 1.7 + u.y, onLand = land || B.map.land, bob = u.dummy ? 0 : onLand ? (mv ? -Math.abs(Math.sin(T / 75 + wob)) * 4 : 0) : Math.sin(T / 520 + wob) * 1.3, fr = calm || done && !mv ? 0 : Math.floor(T / (mv ? 85 : u.anchored ? 320 : 190) + wob * 2) % FRN, im = shipSprite(u, done, fr);
+    if (!onLand && !sink && !u.dummy && !calm) rot = Math.sin(T / 760 + wob) * (mv ? .05 : .028);
+    if (im) { g.save(); g.translate(cx, cy - 3 + bob); if (rot) g.rotate(rot); if (onLand && !mv && !done) g.scale(1, 1 + Math.sin(T / 420 + wob) * .018); g.imageSmoothingEnabled = true; g.drawImage(im, -im.kw / 2, -im.kh / 2, im.kw, im.kh); if (anim.has(u.uid + ':hit')) { const k = (T - anim.get(u.uid + ':hit')) / 260; if (k >= 1) anim.delete(u.uid + ':hit'); else { g.globalCompositeOperation = 'lighter'; g.globalAlpha = (1 - k) * .9; g.drawImage(im, -im.kw / 2, -im.kh / 2, im.kw, im.kh); } } g.restore(); }
     else { g.fillStyle = SIDE_COL[u.side]; g.fillRect(cx - 14, cy - 10 + bob, 28, 20); }
     if (!sink && !u.dummy && u.hp < u.mhp * .35) for (let i = 0; i < 3; i++) { const q = (T / 1500 + i / 3 + u.x * .37) % 1, a = .5 * Math.sin(q * Math.PI); if (!B.map.land && u.family !== 'jp_land') { g.fillStyle = `rgba(255,${130 + 60 * Math.sin(T / 70 + i) | 0},40,${a})`; g.beginPath(); g.arc(cx - 7 + i * 6, cy - 5 + Math.sin(T / 90 + i) * 1.5, 2.6, 0, 7); g.fill(); } g.fillStyle = `rgba(52,48,48,${a})`; g.beginPath(); g.arc(cx - 4 + i * 3 + q * 9, cy - 9 - q * 22, 2.5 + q * 6, 0, 7); g.fill(); }
     if (!sink) {
@@ -469,13 +504,19 @@
       <div class="us-main"><div class="nm side-${u.side}">${u.name} <span class="small">${E.className(u)} Lv${u.lv}${u.buffs.some(b => b.kind === 'confuse') ? ' · <b style="color:#f99">혼란</b>' : ''}${u.acted && u.side === B.phase ? ' · 행동 끝' : ''}</span></div>
       <div class="bars"><span>병력</span><div class="bar"><i style="width:${u.hp / u.mhp * 100}%"></i></div><span>${u.hp}/${u.mhp}</span>
       <span>책략</span><div class="bar mp"><i style="width:${u.mp / u.mmp * 100}%"></i></div><span>${u.mp}/${u.mmp}</span></div>
-      <div class="us-more"><dl><dt>공격</dt><dd>${u.atk}</dd><dt>방어</dt><dd>${u.def}</dd><dt>정신</dt><dd>${u.spi}</dd><dt>순발</dt><dd>${u.agi}</dd><dt>이동</dt><dd>${u.move}칸</dd><dt>사거리</dt><dd>${rg}칸</dd></dl><p>${WEAK[u.family] || ''}</p>${u.side !== 'enemy' && st.length ? `<p class="st">책략 ${st.join(' · ')}</p>` : ''}</div></div>`;
+      <div class="us-more"><dl><dt>공격</dt><dd>${u.atk}</dd><dt>방어</dt><dd>${u.def}</dd><dt>정신</dt><dd>${u.spi}</dd><dt>순발</dt><dd>${u.agi}</dd><dt>이동</dt><dd>${u.move}칸</dd><dt>사거리</dt><dd>${rg}칸</dd></dl>${E.trait(u) ? `<p class="tr"><b>${E.trait(u).n}</b>${E.trait(u).d}</p>` : ''}<p>${WEAK[u.family] || ''}</p>${u.side !== 'enemy' && st.length ? `<p class="st">책략 ${st.join(' · ')}</p>` : ''}</div></div>`;
+  }
+  /* 옮길 칸에서 다음 적 차례에 몇 부대의 공격이 닿는지 */
+  function risk(x, y) {
+    if (!ui.sel || !['move', 'command', 'target'].includes(ui.mode) || ui.sel.side !== 'player' || B.map.tutorial || !ui.cells.some(c => c.x === x && c.y === y)) return '';
+    const key = ui.sel.uid + B.turn + B.units.filter(u => u.alive).length; if (risk.key !== key) { risk.key = key; risk.m = B.units.filter(u => u.alive && u.side === 'enemy' && !E.isConfused(u)).map(u => { const q = new Set(), still = u.anchored || !B.flags.lured; for (const c of (still ? [{ x: u.x, y: u.y }] : E.reachable(B, u))) for (const a of E.attackCells(u, c)) q.add(a.x + ',' + a.y); return q; }); }
+    const n = risk.m.filter(q => q.has(x + ',' + y)).length; return `<div class="rk r${Math.min(3, n)}">${n ? `여기 서면 적 ${n}부대의 공격이 닿음` : '여기는 적의 공격이 닿지 않음'}</div>`;
   }
   function showTerrain(x, y) {
     const el = $('terrStat'), t = D.terrain[E.tile(B, x, y)]; if (!t) return;
     const who = ui.sel || E.unitAt(B, x, y);
     const zone = [E.inNarrow(B, x, y) && '견내량', E.inHold(B, x, y) && '안골포 포구', E.inCurrent(B, x, y) && '물살', E.isExit(B, x, y) && '탈출 칸'].filter(Boolean).join(' · ');
-    el.innerHTML = `<div><b>${t.name}</b>${zone ? ` <span class="small" style="color:#aef">${zone}</span>` : ''}${t.recover ? ` <span class="small" style="color:#8f8">매 턴 +${t.recover}%</span>` : ''}</div><div class="small">${who ? `${who.name.split(' ')[0]}: ${(n => n >= 99 ? '지나갈 수 없음' : `이동 ${n} · 능력 ${E.terrainPct(B, who, x, y)}%`)(E.moveCost(B, who, x, y))}` : B.map.land ? (n => n >= 99 ? '지나갈 수 없음' : `걷는 부대 이동 ${n}`)(t.cost.foot ?? 99) : `큰 배 ${t.cost.big >= 99 ? '못 감' : '이동 ' + t.cost.big} · 작은 배 ${t.cost.small >= 99 ? '못 감' : '이동 ' + t.cost.small}`}</div>`;
+    el.innerHTML = `<div><b>${t.name}</b>${zone ? ` <span class="small" style="color:#aef">${zone}</span>` : ''}${t.recover ? ` <span class="small" style="color:#8f8">매 턴 +${t.recover}%</span>` : ''}</div><div class="small">${who ? `${who.name.split(' ')[0]}: ${(n => n >= 99 ? '지나갈 수 없음' : `이동 ${n} · 능력 ${E.terrainPct(B, who, x, y)}%`)(E.moveCost(B, who, x, y))}` : B.map.land ? (n => n >= 99 ? '지나갈 수 없음' : `걷는 부대 이동 ${n}`)(t.cost.foot ?? 99) : `큰 배 ${t.cost.big >= 99 ? '못 감' : '이동 ' + t.cost.big} · 작은 배 ${t.cost.small >= 99 ? '못 감' : '이동 ' + t.cost.small}`}</div>${risk(x, y)}`;
   }
   /* 지금 해야 할 일 한 줄과 진행 막대 */
   function goalNow() {
@@ -487,6 +528,12 @@
     if (b) return { t: `${/대장/.test(b.name) ? '' : '대장 '}${b.name} 격파`, v: 1 - b.hp / b.mhp, s: `병력 ${b.hp}` };
     if (/격파/.test(m.win) && m.units.some(u => u.side === 'enemy' && u.spawnTurn && D.officers[u.id].boss)) return { t: m.win.replace(/\(.*\)/, ''), v: 0, s: '아직 나타나지 않음' };
     const a = foes.filter(u => u.alive).length; return { t: '적 모두 물리치기', v: foes.length ? 1 - a / foes.length : 0, s: `${a}부대 남음` };
+  }
+  /* 음악도 싸움을 따라감: 대장이 몰리거나, 우리 대장이 위태롭거나, 턴이 얼마 안 남으면 몰아치는 곡으로 */
+  function battleMusic(first) {
+    if (!B || ui.mode === 'deploy') return; const lead = [].concat(B.map.leader || 'yi_sunsin').map(id => B.units.find(u => u.id === id)).filter(Boolean), bs = B.units.filter(u => u.boss && u.alive);
+    const hot = !first && !B.map.tutorial && (bs.some(b => b.hp < b.mhp * .5) || lead.some(u => u.alive && u.hp < u.mhp * .4) || B.map.turnLimit - B.turn <= 2 || (B.map.winCount != null && E.shipCount(B) <= B.map.winCount + 2));
+    S.music(hot ? 'boss' : B.map.night ? 'tense' : B.map.land ? 'land' : 'battle');
   }
   function updateTop() {
     const side = ui.mode === 'deploy' ? '출진 준비' : { player: '아군', ally: '우군', enemy: '적군' }[B.phase];
@@ -534,7 +581,7 @@ const go = goalNow(), T = $('turnInfo');
     const r = cv.getBoundingClientRect(), sr = $('stage').getBoundingClientRect(), k = r.width / MW();
     let left = r.left - sr.left + (at.x + 1) * CELL * k + 6, top = r.top - sr.top + at.y * CELL * k;
     if (left > sr.width - 140) left -= CELL * k + 150;
-    m.style.left = left + 'px'; m.style.top = Math.min(top, sr.height - 260) + 'px';
+    m.style.left = left + 'px'; m.style.top = Math.max(6, Math.min(top, sr.height - m.offsetHeight - 8)) + 'px';
   }
   const hideMenu = () => $('cmdMenu').classList.add('hidden');
 
@@ -544,13 +591,16 @@ const go = goalNow(), T = $('turnInfo');
     return { x: Math.floor((e.clientX - r.left) / r.width * B.map.w), y: Math.floor((e.clientY - r.top) / r.height * B.map.h) };
   }
   cv.addEventListener('mousemove', e => {
-    if (!B) return; const c = cellFromEvent(e);
+    if (B) hoverCell(cellFromEvent(e));
+  });
+  function hoverCell(c) {
     if (ui.hover && ui.hover.x === c.x && ui.hover.y === c.y) return;
     ui.hover = c; showTerrain(c.x, c.y);
     const u = E.unitAt(B, c.x, c.y);
     if (ui.mode === 'idle' || ui.mode === 'enemyTurn' || ui.mode === 'deploy') showUnitInfo(u);
     if (ui.mode === 'target' && u && ui.atk.some(a => a.x === c.x && a.y === c.y) && E.foes(ui.sel, u)) showForecast(ui.sel, u, ui.from); else if (ui.mode === 'target') hideForecast();
-  });
+  }
+  const padInfo = () => { const u = B && ui.hover && E.unitAt(B, ui.hover.x, ui.hover.y); if (u && !ui.busy) detail(u); };
   cv.addEventListener('contextmenu', e => { e.preventDefault(); if (!B || ui.busy) return; rightClick(cellFromEvent(e)); });
   let pressT = null, pressed = false;
   cv.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') return; pressed = false; const c = cellFromEvent(e); pressT = setTimeout(() => { pressed = true; if (!ui.busy) rightClick(c); }, 550); });
@@ -571,6 +621,8 @@ const go = goalNow(), T = $('turnInfo');
     menu([{ title: '시스템 메뉴' },
       { label: '부대 일람', fn: () => { hideMenu(); roster(); } },
       { label: '승리 조건', fn: () => { hideMenu(); conditions(); } },
+      { label: '전투 기록', fn: () => { hideMenu(); BK.battleLog(); } },
+      { label: '도감', fn: () => { hideMenu(); codex(); } },
       { label: (ui.danger ? '위험 범위 끄기' : '위험 범위 보기'), fn: () => { hideMenu(); toggleDanger(); } },
       { label: '저장·불러오기', fn: () => { hideMenu(); saveMenu(); } },
       { label: '설정', fn: () => { hideMenu(); settings(); } },
@@ -593,7 +645,7 @@ const go = goalNow(), T = $('turnInfo');
       ${u.acc ? `<tr><td>보물</td><td colspan="3">${u.acc} — ${D.items[u.acc].desc}</td></tr>` : ''}
       <tr><td>책략</td><td colspan="3">${st.length ? st.map(n => (D.strategies[n].fantasy ? '✦' : '') + n).join(', ') : '없음'}</td></tr>
       <tr><td>상태</td><td colspan="3">${u.buffs.length ? u.buffs.map(b => ({ atk: '학익진(공격+20%)', hit: '연기(명중−20%)', confuse: '혼란' })[b.kind] + ` ${b.turns}턴`).join(', ') : '보통'}</td></tr></table>
-      ${(u.note || D.officers[u.id].note) ? `<p class="small">${(u.note || D.officers[u.id].note)}</p>` : ''}</div></div>`);
+      ${E.trait(u) ? `<p class="tr"><b>특기 「${E.trait(u).n}」</b> ${E.trait(u).d}</p>` : ''}${(u.note || D.officers[u.id].note) ? `<p class="small">${(u.note || D.officers[u.id].note)}</p>` : ''}</div></div>`);
   }
   function conditions() {
     const m = B.map;
@@ -616,7 +668,7 @@ const go = goalNow(), T = $('turnInfo');
   async function saveMenu() {
     if (B && B.map.tutorial) return toast('전투 연습은 저장하지 않습니다');
     const list = allSaves();
-    const r = await modal(`<h2>저장·불러오기</h2><table class="saves">${list.map(x => `<tr><td>${x.name}</td><td>${saveDesc(x.d)}</td></tr>`).join('')}</table><p class="small">조조전처럼 전투 중 아무 때나 저장할 수 있어요. 자동 저장은 행동할 때마다 덮어씁니다.</p>`,
+    const r = await modal(`<h2>저장·불러오기</h2><table class="saves">${list.map(x => `<tr><td>${x.name}</td><td>${saveDesc(x.d)}</td></tr>`).join('')}</table><p class="small">전투 중 아무 때나 저장할 수 있어요. 자동 저장은 행동할 때마다 덮어씁니다.</p>`,
       [{ label: '1번에 저장', v: 1 }, { label: '2번에 저장', v: 2 }, { label: '3번에 저장', v: 3 }, { label: '불러오기', v: 'load' }, { label: '닫기', v: null }]);
     if (typeof r === 'number') {
       if (ui.busy || ui.mode !== 'idle' || B.phase !== 'player') return toast('행동을 마친 뒤 저장할 수 있어요');
@@ -626,26 +678,16 @@ const go = goalNow(), T = $('turnInfo');
     }
     if (r === 'load') { if (ui && (ui.busy || !['idle', 'deploy'].includes(ui.mode))) return toast('행동을 마친 뒤 불러올 수 있어요'); loadMenu(false); }
   }
-  async function settings() {
-    const row = (name, key, opts) => `<div class="setting-row"><b style="min-width:150px">${name}</b>${opts.map(([v, l]) => `<button data-k="${key}" data-v="${v}" class="${String(SET[key]) === String(v) ? 'sel' : ''}">${l}</button>`).join('')}</div>`;
-    const html = `<h2>설정</h2>${row('적·우군 차례 연출', 'speed', [['normal', '보통'], ['fast', '빠름'], ['skip', '생략(결과만)']])}${row('공격 장면 확대', 'zoom', [[true, '켜기'], [false, '끄기']])}${row('적 위험 범위', 'dangerAlways', [[false, '필요할 때만'], [true, '늘 켜기']])}${row('턴 종료 확인', 'confirmEnd', [[true, '묻기'], [false, '바로 종료']])}${row('효과음', 'sound', [[true, '켜기'], [false, '끄기']])}${row('배경 음악', 'music', [['on', '켜기'], ['low', '작게'], ['off', '끄기']])}
-      <h3>단축키</h3><table class="keys"><tr><td>왼쪽 클릭 · 탭</td><td>선택·결정 (대화는 Space·Enter로도 넘김)</td></tr><tr><td>오른쪽 클릭 · Esc · 길게 누르기</td><td>취소 / 빈 칸: 시스템 메뉴 / 부대: 상세 정보</td></tr><tr><td>N</td><td>다음 장수</td></tr><tr><td>L</td><td>부대 일람</td></tr><tr><td>D</td><td>위험 범위</td></tr><tr><td>F</td><td>연출 속도 바꾸기</td></tr><tr><td>Z</td><td>한 수 무르기 (쉬움 무제한 · 보통 3번 · 어려움 없음)</td></tr><tr><td>E</td><td>턴 종료</td></tr><tr><td>Space</td><td>대화 넘기기</td></tr></table>`;
-    const p = modal(html);
-    $('modalBody').querySelectorAll('button[data-k]').forEach(b => b.onclick = () => {
-      const k = b.dataset.k; let v = b.dataset.v; if (v === 'true') v = true; if (v === 'false') v = false; SET[k] = v; saveSet();
-      $('modalBody').querySelectorAll(`button[data-k="${k}"]`).forEach(x => x.classList.toggle('sel', x === b));
-      if (k === 'sound') S.setMuted(!v); if (k === 'music') S.setMusic(v);
-      if (B) updateTop();
-    });
-    await p;
-  }
+  const settings = () => BK.settings();
   cv.addEventListener('click', e => { if (pressed) { pressed = false; return; } if (!B || ui.busy) return; if (ui.mode === 'deploy') return deployClick(cellFromEvent(e)); onCell(cellFromEvent(e)); });
   document.addEventListener('keydown', e => {
     if (!B || ui.busy || ui.mode === 'deploy' || !$('dialog').classList.contains('hidden') || !$('modal').classList.contains('hidden')) return;
     if (e.key === 'Escape') cancel();
     if (e.key === 'e' || e.key === 'E') endTurn();
     if (e.code === 'Space') e.preventDefault();
-    if (e.key === 'n' || e.key === 'N') nextUnit();
+    if (e.key === 'n' || e.key === 'N') nextUnit(e.shiftKey ? -1 : 1);
+    if (e.key === 'h' || e.key === 'H') BK.battleLog();
+    if (e.key === 'i' || e.key === 'I') padInfo();
     if (e.key === 'd' || e.key === 'D') toggleDanger();
     if (e.key === 'f' || e.key === 'F') cycleSpeed();
     if (e.key === 'l' || e.key === 'L') roster();
@@ -764,12 +806,22 @@ const go = goalNow(), T = $('turnInfo');
   }
 
   /* ── 연출 ── */
-  function animateMove(u, to, silent) {
+  /* 지나가는 길: 섬을 가로지르지 않고 갈 수 있는 칸으로만 이어 감 */
+  function pathTo(u, to) {
+    const W = B.map.w, k = (x, y) => y * W + x, best = new Map([[k(u.x, u.y), 0]]), from = new Map(), q = [[u.x, u.y, 0]];
+    while (q.length) { q.sort((a, b) => a[2] - b[2]); const [x, y, c] = q.shift(); if (x === to.x && y === to.y) break; if (c > best.get(k(x, y))) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= B.map.h) continue; const m = E.moveCost(B, u, nx, ny); if (m >= 99) continue; const o = E.unitAt(B, nx, ny); if (o && E.foes(o, u)) continue; const c2 = c + m; if (!best.has(k(nx, ny)) || best.get(k(nx, ny)) > c2) { best.set(k(nx, ny), c2); from.set(k(nx, ny), [x, y]); q.push([nx, ny, c2]); } } }
+    const out = [[to.x, to.y]]; let c = [to.x, to.y]; while (from.has(k(c[0], c[1]))) { c = from.get(k(c[0], c[1])); out.unshift(c); } return c[0] === u.x && c[1] === u.y ? out : [[u.x, u.y], [to.x, to.y]];
+  }
+  function animateMove(u, to, silent, drift) {
     return new Promise(res => {
-      const from = { x: u.x * CELL, y: u.y * CELL }, dest = { x: to.x * CELL, y: to.y * CELL }; const t0 = performance.now(), dur = 90 * (Math.abs(to.x - u.x) + Math.abs(to.y - u.y)) + 60;
-      if (from.x === dest.x && from.y === dest.y) return res();
-      if (!silent) S.play('move');
-      (function step() { const k = Math.min(1, (performance.now() - t0) / dur); anim.set(u.uid, { x: from.x + (dest.x - from.x) * k, y: from.y + (dest.y - from.y) * k }); if (k < 1) requestAnimationFrame(step); else { anim.delete(u.uid); res(); } })();
+      if (u.x === to.x && u.y === to.y) return res();
+      const way = drift ? [[u.x, u.y], [to.x, to.y]] : pathTo(u, to), n = way.length - 1, per = (drift ? 420 : n > 4 ? 105 : 130) / (B.phase !== 'player' ? SPEED[SET.speed] : SET.speed === 'normal' ? 1 : 1.6), t0 = performance.now(), dur = per * n + 60; let wakeT = 0;
+      const sea = !B.map.land && u.family !== 'jp_land'; if (!silent) S.play(sea ? 'move' : 'march');
+      (function step() { const T = performance.now(), k = Math.min(1, (T - t0) / dur), e = k < .5 ? k + (k * k - k * .5) * .5 : k - ((1 - k) * (1 - k) - (1 - k) * .5) * .5, s = Math.min(n - .0001, Math.max(0, e) * n), i = Math.floor(s), f = s - i, a = way[i], b = way[i + 1], x = (a[0] + (b[0] - a[0]) * f) * CELL, y = (a[1] + (b[1] - a[1]) * f) * CELL;
+        if (b[0] !== a[0] && !drift) u.face = b[0] > a[0] ? 1 : -1; anim.set(u.uid, { x, y });
+        if (T - wakeT > 55) { wakeT = T; const dx = b[0] - a[0], dy = b[1] - a[1]; fx.push(sea ? { kind: 'wake', x: x + 24 - dx * 16, y: y + 34 - dy * 10, dx, dy, t0: T, dur: 950 } : { kind: 'dust', x: x + 24 - dx * 14 + (Math.random() - .5) * 12, y: y + 40, t0: T, dur: 620 }); }
+        if (k < 1) requestAnimationFrame(step); else { anim.delete(u.uid); res(); } })();
     });
   }
   function center(u) { return { x: u.x * CELL + CELL / 2, y: u.y * CELL + CELL / 2 }; }
@@ -823,12 +875,28 @@ const go = goalNow(), T = $('turnInfo');
     if (SET.speed !== 'skip' || B.phase === 'player') hpWin(a, t, r.tBefore != null ? r.tBefore : t.hp + (r.dmg || 0), r);
     const now = performance.now();
     if (!r.hit) { fx.push({ kind: 'num', text: '빗나감', color: '#dfe6ee', x: c.x, y: c.y - 10, t0: now, dur: 900 }); S.play('miss'); await wait(450); hpWin(null); return; }
-    anim.set(t.uid + ':hit', now); fx.push({ kind: r.crit ? 'boom' : 'flash', x: c.x, y: c.y, r: 34, t0: now, dur: r.crit ? 460 : 300 }); chips(c, r.crit ? 16 : 9, ['#8a5a2c', '#5c3a1c', '#c89455']); if (B.phase === 'player' || SET.speed !== 'skip') shake(r.crit ? 6 : r.type === 'gun' || r.type === 'arrow' ? 1.2 : 2.6);
+    S.play(r.type === 'arrow' ? 'thud' : 'hit'); anim.set(t.uid + ':hit', now); fx.push({ kind: r.crit ? 'boom' : 'flash', x: c.x, y: c.y, r: 34, t0: now, dur: r.crit ? 460 : 300 }); chips(c, r.crit ? 16 : 9, ['#8a5a2c', '#5c3a1c', '#c89455']); if (B.phase === 'player' || SET.speed !== 'skip') shake(r.crit ? 6 : r.type === 'gun' || r.type === 'arrow' ? 1.2 : 2.6);
     fx.push({ kind: 'num', text: '-' + r.dmg, big: r.crit, color: r.crit ? '#ffcf4a' : '#fff', x: c.x, y: c.y - 8, t0: now, dur: 1000 });
     await wait(620);
     if (r.kill) { anim.set(t.uid + ':sink', performance.now()); S.play('sink'); chips(c, 14, ['#8a5a2c', '#3a2816', '#e8d9b0']); for (let i = 0; i < 4; i++) fx.push({ kind: B.map.land || t.family === 'jp_land' ? 'smoke' : 'splash', x: c.x + (Math.random() - .5) * 34, y: c.y + 8 + Math.random() * 8, t0: performance.now() + i * 120, dur: 700 }); await wait(760); }
     hpWin(null);
   }
+  /* 가까이 보는 전투 장면. 쓰지 않는 때에는 지도 위에서 바로 싸움 */
+  const face2 = (a, t) => { if (t.x !== a.x) { if (!a.anchored) a.face = t.x > a.x ? 1 : -1; if (!t.anchored) t.face = t.x > a.x ? -1 : 1; } };
+  function duelOn(a, t, res) { if (!window.DUEL || SET.duel === 'off' || calm) return false; if (B.phase === 'player') return SET.speed !== 'skip'; if (SET.speed !== 'normal') return false; return SET.duel === 'all' || res.some(r => r.kill) && (a.portrait || t.portrait) && (a.named || t.named || !(D.officers[t.id] || {}).generic); }
+  const duelUnit = (u, hp0) => ({ uid: u.uid, side: u.side, art: D.classes[u.cls].sprite || u.family, name: (D.officers[u.id] || {}).tag || u.name.replace(/ ?\(.*\)/, ''), portrait: portraitSrc(u.portrait), hp0, mhp: u.mhp, u });
+  async function playStrikes(res, a, t) {
+    const list = res.filter(r => r.attacker); face2(a, t); logStrikes(list);
+    if (list.length && duelOn(a, t, list)) {
+      const r0 = list[0]; await camTo(a, t); hideForecast();
+      const ok = await DUEL.play({ a: duelUnit(a, r0.aHp), t: duelUnit(t, r0.tBefore), strikes: list, weather: B.map.weather, land: !!B.map.land, fast: SET.speed === 'normal' ? 1 : 1.9, still: SET.soft, host: $('battle'), play: (n, d) => S.play(n, d), cutin: (u, tx) => cutin(u.u, tx), img: k => IMG['u_' + k], typeName: k => D.atkTypeName[k] });
+      if (ok) { const now = performance.now(); for (const u of [a, t]) { const sum = list.filter(r => r.target === u.uid).reduce((x, r) => x + (r.dmg || 0), 0), c = center(u); if (sum) fx.push({ kind: 'num', text: '-' + sum, color: '#fff', x: c.x, y: c.y - 8, t0: now, dur: 900 }); if (!u.alive) { anim.set(u.uid + ':sink', now); S.play('sink'); chips(c, 14, ['#8a5a2c', '#3a2816', '#e8d9b0']); for (let i = 0; i < 4; i++) fx.push({ kind: B.map.land || u.family === 'jp_land' ? 'smoke' : 'splash', x: c.x + (Math.random() - .5) * 34, y: c.y + 8 + Math.random() * 8, t0: now + i * 120, dur: 700 }); } } await wait(list.some(r => r.kill) ? 700 : 260); return; }
+    }
+    for (const r of list) await playStrike(r);
+  }
+  const nm = u => `<b class="side-${u.side}">${u.name}</b>`, who = id => B.units.find(u => u.uid === id);
+  const tally = (k, n) => { const c = B.flags.cnt = B.flags.cnt || {}; c[k] = (c[k] || 0) + (n || 1); };
+  function logStrikes(list) { for (const r of list) { const a = who(r.attacker), t = who(r.target); BK.blog(`${nm(a)} ${r.counter ? '반격' : r.double ? '쌍격' : D.atkTypeName[r.type] || '공격'} → ${nm(t)} ${r.hit ? `${r.crit ? '필살 ' : ''}피해 ${r.dmg}` : '빗나감'}${r.kill ? ` · ${B.map.land || t.family === 'jp_land' ? '물러남' : '배를 잃음'}` : ''}`, r.kill ? 'k' : ''); if (r.kill && t.side === 'enemy' && a.side === 'player') { if (r.wing) tally('wing'); if (r.type === 'ram') tally('ram'); } } }
   async function playExtras(list) {
     for (const ev of list) {
       if (ev.exp && ev.exp.gain) { const u = B.units.find(x => x.uid === ev.exp.uid); const c = center(u); fx.push({ kind: 'num', text: `경험 +${ev.exp.gain}`, color: '#9fd8ff', x: c.x - 28, y: c.y - 24, t0: performance.now(), dur: 900 }); }
@@ -851,7 +919,7 @@ const go = goalNow(), T = $('turnInfo');
     ui.busy = true; hideMenu(); ui.atk = [];
     if (E.inNarrow(B, a.x, a.y) && a.side === 'player') B.flags.foughtInNarrow = true;
     const res = E.attack(B, a, t);
-    for (const r of res) if (r.attacker) await playStrike(r);
+    await playStrikes(res, a, t);
     camOff(); await playExtras(res.filter(r => !r.attacker));
     await checkCapture(a, t);
     await afterAction(a);
@@ -876,10 +944,12 @@ const go = goalNow(), T = $('turnInfo');
     if (s.kind === 'formation') { S.play('buff'); fx.push({ kind: 'ring', x: c.x, y: c.y, r: CELL * 4.5, t0: now, dur: 1100 }); await cutin(u, '학익진!'); }
     if (s.kind === 'confuse' || s.kind === 'smoke') { for (let i = 0; i < 10; i++) fx.push({ kind: 'smoke', x: c.x + (Math.random() - .5) * 60, y: c.y + (Math.random() - .5) * 40, t0: now + i * 50, dur: 1200 }); }
     await wait(600);
+    BK.blog(`${nm(u)} 책략 「${name}」`);
     for (const e of res.effects) {
       if (!e.uid) continue; const tu = B.units.find(x => x.uid === e.uid); const cc = center(tu);
       const txt = e.miss ? '실패' : e.dmg ? '-' + e.dmg : e.heal != null ? '+' + e.heal : e.buff || e.status || '';
       fx.push({ kind: 'num', text: txt, color: e.heal ? '#8fff8f' : e.miss ? '#ddd' : '#fff', x: cc.x, y: cc.y - 8, t0: performance.now(), dur: 1000 });
+      if (e.dmg || e.miss) BK.blog(`　${nm(tu)} ${e.miss ? '통하지 않음' : '피해 ' + e.dmg}${e.kill ? ' · 물리침' : ''}`, e.kill ? 'k' : ''); if (e.kill && tu.side === 'enemy' && s.kind === 'damage') tally('fire');
       if (e.kill) { anim.set(tu.uid + ':sink', performance.now()); S.play('sink'); }
     }
     await wait(700); camOff();
@@ -913,7 +983,7 @@ const go = goalNow(), T = $('turnInfo');
     ui = { ...ui, mode: 'idle', sel: null, cells: [], atk: [], busy: true };
     await checkEvents();
     if (await checkOutcome()) return;
-    ui.busy = false; autoSaveBattle(); updateTop();
+    ui.busy = false; autoSaveBattle(); updateTop(); battleMusic();
     if (!B.units.some(x => x.alive && x.side === 'player' && !x.acted) && !B.map.tutorial) { ui.busy = true; await wait(250); ui.busy = false; endTurn(true); }
   }
 
@@ -944,10 +1014,10 @@ const go = goalNow(), T = $('turnInfo');
   async function checkOutcome() {
     const o = E.outcome(B); if (!o) return false;
     ui.busy = true; S.music(null);
-    if (o === 'win' && B.map.tutorial) { S.play('win'); await tutorialFinish(); return true; }
+    if (o === 'win' && B.map.tutorial) { S.music('win'); await tutorialFinish(); return true; }
     if (o === 'win') {
       for (const ev of E.pendingBeforeWin(B)) { B.flags['ev_' + ev.id] = true; await playEvent(ev); }
-      S.play('win'); await say(SC('victory'));
+      S.music(B.map.escape || B.mapId === 'noryang' ? 'sad' : 'win'); await say(SC('victory'));
       const chc = (CHAP(B.mapId) || {}).choice;
       if (chc) {
         const c = await modal(`<h2>${chc.title}</h2><p>${chc.text}</p>`, chc.opts.map(o => ({ label: o.label, v: o.v })));
@@ -955,7 +1025,7 @@ const go = goalNow(), T = $('turnInfo');
       }
       autoSave({ kind: 'after', i: 0, b: E.serialize(B) }); await runAfter(0);
     }
-    else { await say(D.scenes.defeat); await resultScreen(false); }
+    else { S.music('lose'); await say(D.scenes.defeat); await resultScreen(false); }
     return true;
   }
 
@@ -975,7 +1045,7 @@ const go = goalNow(), T = $('turnInfo');
     if (await checkOutcome()) return;
     showHeals(E.startPhase(B, 'player')); updateTop(); await phaseBanner(`제 ${B.turn} 턴 · 아군 차례`, 'player');
     const ts = E.turnStart(B, { defer: true });
-    if (ts.drift.length) { const cur = E.currentNow(B); toast(`물살: ${cur.label}`, 2200); await Promise.all(ts.drift.map((d, k) => { const u = B.units.find(x => x.uid === d.uid); if (d.from) { u.x = d.from.x; u.y = d.from.y; } return animateMove(u, d.to, k > 0).then(() => { u.x = d.to.x; u.y = d.to.y; }); })); }
+    if (ts.drift.length) { const cur = E.currentNow(B); toast(`물살: ${cur.label}`, 2200); await Promise.all(ts.drift.map((d, k) => { const u = B.units.find(x => x.uid === d.uid); if (d.from) { u.x = d.from.x; u.y = d.from.y; } return animateMove(u, d.to, k > 0, true).then(() => { u.x = d.to.x; u.y = d.to.y; }); })); }
     const arrived = ts.spawned;
     if (arrived.length) { S.play('phase'); for (const u of arrived) fx.push({ kind: 'ring', x: center(u).x, y: center(u).y, r: 40, t0: performance.now(), dur: 900 });
       let eokgiNow = false; if (B.mapId === 'angolpo' && !B.flags.eokgiSaid && arrived.some(u => u.id === 'yi_eokgi')) { B.flags.eokgiSaid = true; eokgiNow = true; await say(D.scenes.aEokgi); }
@@ -986,13 +1056,13 @@ const go = goalNow(), T = $('turnInfo');
     { const lw = E.lureCheck(B); if (lw) await say(SC(lw)); }   // 정해진 턴에 적이 깨어나면 차례 시작에 바로 알림
     const cur = E.currentNow(B); if (cur && cur.label && B.flags.curLabel !== cur.label) { B.flags.curLabel = cur.label; if (!ts.drift.length) toast(`물살: ${cur.label}`, 2400); }
     ui = { ...ui, mode: 'idle', busy: false, undo: [] };
-    autoSaveBattle(); updateTop();
+    autoSaveBattle(); updateTop(); battleMusic();
     tutHit('turn');
   }
   function showHeals(list) { for (const h of list || []) { const u = B.units.find(x => x.uid === h.uid); const c = center(u); fx.push({ kind: 'num', text: '+' + h.heal, color: '#8fff8f', x: c.x, y: c.y - 8, t0: performance.now(), dur: 1100 }); } }
   async function phaseBanner(t, side) {
-    if (SET.speed === 'skip' && side !== 'player') return;
-    S.play('phase'); const el = $('phaseBand'); el.textContent = t; el.className = side || ''; el.classList.remove('hidden');
+    BK.blog(t, 'h'); if (SET.speed === 'skip' && side !== 'player') return;
+    S.play(side === 'enemy' ? 'enemy' : 'phase'); const el = $('phaseBand'); el.textContent = t; el.className = side || ''; el.classList.remove('hidden');
     await wait(900); el.classList.add('hidden');
   }
   async function runAI(side) {
@@ -1006,7 +1076,7 @@ const go = goalNow(), T = $('turnInfo');
       if (plan.cell.x !== u.x || plan.cell.y !== u.y) { await animateMove(u, plan.cell); u.x = plan.cell.x; u.y = plan.cell.y; }
       if (plan.target && plan.target.alive) {
         const tg = plan.target, res = E.attack(B, u, tg);
-        for (const r of res) if (r.attacker) await playStrike(r);
+        await playStrikes(res, u, tg);
         camOff(); await playExtras(res.filter(r => !r.attacker));
         if (tg.side === 'player' && tg.alive && E.inNarrow(B, tg.x, tg.y) && res.some(r => r.attacker === tg.uid)) B.flags.foughtInNarrow = true;
         await checkCapture(tg, u);
@@ -1016,10 +1086,10 @@ const go = goalNow(), T = $('turnInfo');
       if (E.outcome(B)) return;
     }
   }
-  function nextUnit() {
+  function nextUnit(d) {
     if (!B || ui.busy || B.phase !== 'player' || !['idle', 'move'].includes(ui.mode)) return;
     const list = B.units.filter(u => u.alive && u.side === 'player' && !u.acted); if (!list.length) return;
-    const i = (list.indexOf(ui.sel) + 1) % list.length; if (!tutAllow('select', list[i].uid)) return tutNudge(); selectUnit(list[i]);
+    const k = list.indexOf(ui.sel), i = d === -1 ? (k < 0 ? list.length - 1 : (k - 1 + list.length) % list.length) : (k + 1) % list.length; if (!tutAllow('select', list[i].uid)) return tutNudge(); selectUnit(list[i]); ui.hover = { x: list[i].x, y: list[i].y };
   }
 
   /* ── 결과·사료 카드·퀴즈 ── */
@@ -1054,7 +1124,14 @@ const go = goalNow(), T = $('turnInfo');
       : ((chx.council ? (chx.council.opts.find(o => o.v === B.flags.plan) || {}).note : '') || '정해진 작전') + (B.flags.ending && chx.choice ? ` · 끝맺음: ${(chx.choice.opts.find(o => o.v === B.flags.ending) || {}).note}` : '');
     const goals = bonus.filter(b => !/빼낸 배/.test(b)), got = goals.filter(b => b[0] === '✔').length, chief = M === 'haengju' ? 'p_gwon_yul' : B.map.escape || dies.includes('yi_sunsin') || M === 'noryang' ? '' : 'p_yi_sunsin';
     { const c3 = campRead(), old = (c3.stars || {})[M]; if (!old || got > old[0]) { c3.stars = { ...(c3.stars || {}), [M]: [got, goals.length] }; campWrite(c3); } }
-    await modal(`<div class="rs-top${B.map.escape || M === 'noryang' ? ' sad' : ''}" style="--bg:url(../${B.map.image})">${chief ? `<img src="${portraitSrc(chief)}" alt="">` : ''}<div class="rs-word">${B.map.escape ? '빠져나왔다' : '승리'}</div><div class="rs-sub">${B.map.title} · ${B.map.date || ''}</div></div>
+    const lostN = B.units.filter(u => u.side === 'player' && !u.alive && !u.escaped && !(B.map.diesAfter || []).includes(u.id) && !u.fallen).length, sadEnd = B.map.escape || M === 'noryang';
+    const rk = BK.rank({ goals: goals.length, got, early, turn: B.turn, fast: B.map.earlyTurn || B.map.turnLimit, limit: B.map.hold_turns ? 0 : B.map.turnLimit, lost: lostN });
+    { const c = campRead(), old = (c.rec || {})[M]; const n = { turn: Math.min(B.turn, B.map.turnLimit), lost: lostN, diff, p: rk.p, r: sadEnd ? '' : rk.r, hard: diff === 'hard' || (old || {}).hard || false }; c.rec = { ...(c.rec || {}), [M]: !old || n.p >= old.p ? n : { ...old, hard: n.hard } };
+      const ps = new Set(((c.planSet || {})[M]) || []); if (B.flags.plan) ps.add(B.flags.plan); c.planSet = { ...(c.planSet || {}), [M]: [...ps] };
+      const k = c.cnt = c.cnt || {}, f = B.flags.cnt || {}; for (const q of ['wing', 'ram', 'fire']) k[q] = (k[q] || 0) + (f[q] || 0); k.sink = (k.sink || 0) + sunk; if (escN) k.saved = Math.max(k.saved || 0, escN); if (M === 'myeongnyang' && bonus.some(b => /^✔ 피란선/.test(b))) k.folk = 1; if (M === 'noryang' && bonus.some(b => /^✔ 진린/.test(b))) k.ally = 1; campWrite(c); }
+    if (!sadEnd) setTimeout(() => { const e = document.querySelector('#modal.result .rs-seal'); if (e) { e.classList.add('on'); S.play('seal'); } }, 900);
+    BK.check();
+    await modal(`<div class="rs-top${B.map.escape || M === 'noryang' ? ' sad' : ''}" style="--bg:url(../${B.map.image})">${chief ? `<img src="${portraitSrc(chief)}" alt="">` : ''}<div class="rs-word">${B.map.escape ? '빠져나왔다' : '승리'}</div><div class="rs-sub">${B.map.title} · ${B.map.date || ''}</div>${sadEnd ? '' : `<div class="rs-seal" title="전과 ${rk.r}등">${rk.r}</div>`}</div>
       <div class="rs-num"><div><b>${sunk}<i>/${total}</i></b>물리친 적 부대</div><div><b>${Math.min(B.turn, B.map.turnLimit)}<i>턴</i></b>걸린 시간</div><div><b>${got}<i>/${goals.length}</i></b>추가 목표</div></div>
       <ul class="rs-goal">${bonus.map(b => `<li class="${b[0] === '✔' ? 'ok' : 'no'}">${b.slice(2)}</li>`).join('')}</ul>${loot.length ? `<h3>얻은 보물</h3>${loot.map(n => `<div class="rs-loot"><b>${n}</b><span>${D.items[n].desc}</span></div>`).join('')}` : ''}<p class="small">고른 작전: ${planTxt}</p><p class="small">${chx.final ? '마지막 장입니다.' : '장수들의 레벨·장비·도구는 다음 장으로 이어집니다.'}${(B.map.diesAfter || []).length ? ` 이 장에서 ${B.map.diesAfter.map(id => D.officers[id].name).join('·')}이(가) 세상을 떠났습니다.` : ''}</p>`, [{ label: '실제 역사는?', v: 1 }], 'result');
     await modal(`<h2>${sc.title}</h2><ul>${sc.lines.map(l => `<li>${l}</li>`).join('')}</ul><p class="small">${sc.game}</p><div class="src">${sc.source}</div>`, [{ label: '역사 퀴즈 풀기', v: 1 }]);
@@ -1069,7 +1146,7 @@ const go = goalNow(), T = $('turnInfo');
       S.play(pick === q.ok ? 'treasure' : 'miss');
       await new Promise(res => { const p = document.createElement('p'); p.className = 'small'; p.style.fontSize = '15px'; p.innerHTML = `${pick === q.ok ? '⭕ 정답!' : '❌ 아쉬워요.'} ${q.why || ''}`; $('modalBody').appendChild(p); const bx = $('modalBtns'); bx.innerHTML = ''; const bt = document.createElement('button'); bt.textContent = '다음'; bt.onclick = res; bx.appendChild(bt); });
     }
-    if (score === quiz.length) { const cp2 = campRead(); cp2.quizBonus = { ...(cp2.quizBonus || {}), [M]: true }; campWrite(cp2); }
+    if (score === quiz.length) { const cp2 = campRead(); cp2.quizBonus = { ...(cp2.quizBonus || {}), [M]: true }; campWrite(cp2); BK.check(); }
     const go = await modal(`<h2>퀴즈 결과 ${score}/${quiz.length}</h2><p>${score === quiz.length ? (nextCh ? '훌륭합니다! 다음 장 출진 때 보상(군량·인삼차)을 받습니다.' : '훌륭합니다! 마지막 장까지 모두 맞혔어요.') : '사료 카드를 다시 읽어 보면 정답을 찾을 수 있어요.'}</p><p class="small">${nextCh ? `다음 장: ${nextCh.title}` : '모든 장을 마쳤습니다.'}</p>`, nextCh ? [{ label: `${nextCh.title} 시작`, v: 'next' }, { label: '타이틀로', v: 'title' }] : [{ label: '마치며', v: 'end' }]);
     if (go === 'end') { try { localStorage.removeItem(SAVE_AUTO); } catch (e) { } return endingScreen(); }
     try { localStorage.removeItem(SAVE_AUTO); } catch (e) { }
@@ -1094,19 +1171,14 @@ const go = goalNow(), T = $('turnInfo');
   }
 
   /* ── 도감 ── */
-  function codex() {
-    const gl = Object.entries(D.glossary).map(([k, v]) => `<div class="gl-item"><b>${k}</b> — ${v}</div>`).join('');
-    const ofs = ['yi_sunsin', 'yi_eokgi', 'eo_yeongdam', 'jeong_un', 'gwon_jun', 'yi_eonryang', 'song_hurip', 'na_daeyong', 'won_gyun', 'bae_seol', 'an_wi', 'yi_wan', 'gwon_yul', 'jo_gyeong', 'cheoyeong', 'jeong_geol', 'yu_seongryong', 'seonjo', 'jeong_tak', 'chen_lin', 'wakisaka', 'kuki', 'kato', 'todo', 'kurushima', 'shimazu', 'ukita', 'kobayakawa', 'konishi', 'kuroda'].map(k => `<div class="gl-item"><b>${D.officers[k].name}</b> — ${D.officers[k].note}</div>`).join('');
-    const st = Object.entries(D.strategies).map(([k, v]) => `<div class="gl-item"><b>${v.fantasy ? '✦' : ''}${k}</b> — ${v.desc}</div>`).join('');
-    modal(`<h2>도감</h2><h3>인물</h3>${ofs}<h3>낱말</h3>${gl}<h3>책략</h3>${st}<h3>상성 (받는 피해)</h3><p class="small">판옥선 포격은 일본 배에 강하고(×1.25~1.5), 일본 배는 가까이 붙어 '등선 공격'을 하면 판옥선에 강합니다(×1.3). 거북선은 덮개 덕분에 등선 공격을 거의 받지 않습니다(×0.6). 판옥선은 사거리 2~3이라 바로 붙은 적에게 반격하지 못하니 거리를 지키세요.</p><h3>전투 규칙 (조조전과 같은 구조)</h3><ul><li>피해 = (공격력 − 방어력)÷2 + 레벨 + 25 를 바탕으로, 상성·지형·학익진 등을 곱함</li><li>명중·쌍격은 순발력의 '비율', 필살은 사기의 '비율'로 정해짐(2배 이상 차이 나면 크게 오름)</li><li>반격은 피해 80%, 반격에는 쌍격 없음. 혼란에 빠진 적은 반격 못 하고 공격이 반드시 맞음</li><li>지형에 따라 능력이 90~110%로 바뀜. 포구에서는 매 턴 병력 15% 회복</li><li>경험치: 공격 8(레벨 차 보정), 적을 쓰러뜨리면 ×4, 적 대장이면 다시 ×2 — 막타를 누구에게 줄지 생각하세요</li><li>장비는 쓸수록 경험이 쌓여 레벨업(무기: 맞히면 +3, 방어구: 맞으면 +4)</li></ul>`);
-  }
+  const codex = k => BK.codex(typeof k === 'string' ? k : null);
 
   /* ── 시작 ── */
   async function startBattle(saved, mapId, pre) {
     if (saved) diff = saved.diff;
     if (mapId !== 'drill') TUT = null;
     B = saved || pre || E.newBattle(mapId || 'hansan', diff, { plan: chosenPlan });
-    clearBattleUI(); prepView(); S.music(B.map.night ? 'tense' : B.map.land ? 'land' : 'battle'); ui = { mode: 'idle', sel: null, cells: [], atk: [], hover: null, danger: false, busy: false, undo: [] };
+    clearBattleUI(); prepView(); battleMusic(true); S.ambient(B.map.land ? 'a_field' : B.map.weather === '밤' || B.map.weather === '새벽' ? 'a_night' : 'a_sea'); ui = { mode: 'idle', sel: null, cells: [], atk: [], hover: null, danger: false, busy: false, undo: [] };
     if (!saved) { if (B.mapId === 'hansan') await say(D.scenes.battleStart); else if (B.map.scenes && B.map.scenes.start) await say(D.scenes[B.map.scenes.start]); E.startPhase(B, 'player'); }
     autoSaveBattle(); updateTop();
     tutRender();
@@ -1115,7 +1187,7 @@ const go = goalNow(), T = $('turnInfo');
     diff = document.querySelector('input[name=diff]:checked').value;
     let done = false; try { done = !!localStorage.getItem('isunsin_tutorial_done'); } catch (e) { }
     if (!done && !skipAsk) {
-      const r = await modal(`<h2>처음 하시나요?</h2><p>조조전식 전투가 처음이라면 <b>전투 연습</b>(약 5분)을 먼저 해 보세요. 송희립이 고르기·이동·공격·반격·책략·지형을 하나씩 알려 줍니다.</p><p class="small">전투 연습은 타이틀의 「전투 연습」 단추로 언제든 다시 할 수 있어요.</p>`, [{ label: '전투 연습부터', v: 'tut' }, { label: '바로 본편', v: 'story' }]);
+      const r = await modal(`<h2>처음 하시나요?</h2><p>이런 전투가 처음이라면 <b>전투 연습</b>(약 5분)을 먼저 해 보세요. 송희립이 고르기·이동·공격·반격·책략·지형을 하나씩 알려 줍니다.</p><p class="small">전투 연습은 타이틀의 「전투 연습」 단추로 언제든 다시 할 수 있어요.</p>`, [{ label: '전투 연습부터', v: 'tut' }, { label: '바로 본편', v: 'story' }]);
       if (r === 'tut') return startTutorial(true);
     }
     try { localStorage.removeItem(SAVE_AUTO); } catch (e) { }
@@ -1123,7 +1195,7 @@ const go = goalNow(), T = $('turnInfo');
     const cp0 = campRead(); campWrite({ cleared: cp0.cleared || [] });
     return runStory({ ch: 'okpo', seq: 'prologue', i: 0 });
   }
-  function prepView() { show('battle'); layoutBattle(); updateTop(); showUnitInfo(null); }
+  function prepView() { if (window.SEA) SEA.load(B.mapId); show('battle'); layoutBattle(); updateTop(); showUnitInfo(null); }
   /* 넓은 화면(웨일북·모니터)은 맵을 세로로 꽉 채우고 정보는 양옆에, 좁은 화면은 위쪽 막대에 둠 */
   function layoutBattle() {
     if (!B) return; const W = innerWidth, H = innerHeight, mw = B.map.w, mh = B.map.h, SIDE = W >= 1500 ? 250 : 206;
@@ -1302,7 +1374,7 @@ const go = goalNow(), T = $('turnInfo');
     try { localStorage.removeItem(SAVE_AUTO); } catch (e) { }
     return runStory({ ch: r, seq: 'prologue', i: 0 });
   }
-  async function endingScreen() {
+  async function endingScreen() { S.music('ending');
     const cp = campRead(); const yi = (cp.roster || {}).yi_sunsin || {};
     const qs = Object.keys(cp.quizBonus || {}).length;
     const st = cp.stars || {};
@@ -1310,10 +1382,10 @@ const go = goalNow(), T = $('turnInfo');
       <ol class="ed-line">${D.chapters.map(c => { const ok = (cp.cleared || []).includes(c.id), m = /^(\d+년)\s*(.*)$/.exec(c.date) || [0, c.date, '']; return `<li class="${ok ? 'ok' : ''}"><time>${m[1]}</time><b>${c.title.replace(/^제\d+장\s*|^막간\s*|\s*\(.*\)$/g, '')}</b><span>${!ok ? '아직 해 보지 않음' : st[c.id] ? `추가 목표 ${st[c.id][0]}/${st[c.id][1]}` : '마침'}${(cp.quizBonus || {})[c.id] ? ' · 퀴즈 만점' : ''}</span></li>`; }).join('')}</ol>
       <p>이순신 레벨 ${cp.yiLv || yi.lv || '-'} · 퀴즈 만점 ${qs}장 · 모은 보물 ${(cp.treasures || []).length}개</p></div>`, [{ label: '함께 생각해 보기', v: 1 }], 'ending');
     await modal(`<div class="ed-in"><h2>함께 생각해 보기</h2><ul class="ed-ask"><li>선조, 원균, 유성룡, 배설… 이 이야기의 누구에게 가장 마음이 갔나요? 왜 그랬을까요?</li><li>1597년 이순신이 「부산으로 나가 적을 치라」는 명령 앞에서 신중했던 것과, 명량에서 물러서지 않은 것은 어떻게 다를까요?</li><li>남해 지도에서 다른 작전을 골라 실제 역사와 비교해 보세요.</li></ul>
-      <p class="small">만든 곳: 선생님 반 · 그림: 나노바나나 3(힉스필드) · 사료: 한국민족문화대백과사전, 『난중일기』, 『징비록』, 『선조실록』, 『이충무공전서』. 대사와 속마음은 각색이며, ✦ 표시는 게임을 위한 상상입니다.</p></div>`, [{ label: '첫 화면으로', v: 1 }], 'ending');
+      <p class="small">만든 곳: 선생님 반 · 그림: 나노바나나 3 · 음악과 소리: 국악기 소리를 수식으로 새로 만듦 · 사료: 한국민족문화대백과사전, 『난중일기』, 『징비록』, 『선조실록』, 『이충무공전서』. 대사와 속마음은 각색이며, ✦ 표시는 게임을 위한 상상입니다.</p></div>`, [{ label: '첫 화면으로', v: 1 }], 'ending');
     toTitle();
   }
-  function toTitle() { S.music('title'); clearBattleUI(); B = null; TUT = null; tutRender(); show('title'); refreshContinue(); }
+  function toTitle() { S.music('title'); S.ambient('a_sea'); clearBattleUI(); B = null; TUT = null; tutRender(); show('title'); refreshContinue(); }
 
   /* ── 전투 연습(튜토리얼) ── */
   function tutCur() { return TUT && B && B.map.tutorial ? D.tutorial[TUT.i] : null; }
@@ -1367,7 +1439,7 @@ const go = goalNow(), T = $('turnInfo');
     await say(D.tutorialEnd);
     try { localStorage.setItem('isunsin_tutorial_done', '1'); } catch (e) { }
     const sc = D.sourceCards.drill;
-    await modal(`<h2>조련 완료!</h2><p>고르기 → 이동 → 명령(공격·책략·대기) → 적 차례. 이것이 조조전식 전투의 한 턴입니다.</p><h3>${sc.title}</h3><ul>${sc.lines.map(l => `<li>${l}</li>`).join('')}</ul><p class="small">${sc.game}</p><div class="src">${sc.source}</div>`, [{ label: '다음', v: 1 }]);
+    await modal(`<h2>조련 완료!</h2><p>고르기 → 이동 → 명령(공격·책략·대기) → 적 차례. 이렇게 한 턴이 흘러갑니다.</p><h3>${sc.title}</h3><ul>${sc.lines.map(l => `<li>${l}</li>`).join('')}</ul><p class="small">${sc.game}</p><div class="src">${sc.source}</div>`, [{ label: '다음', v: 1 }]);
     const r = await modal(`<h2>이제 실전입니다</h2><p>다음 날 전쟁이 시작됩니다. 한 달 뒤, 옥포 앞바다에서 첫 실전을 치릅니다.</p>`, [{ label: '옥포 이야기 시작', v: 'story' }, { label: '타이틀로', v: 'title' }]);
     B = null; ui = { ...ui, busy: false };
     if (r === 'story') { const cp = campRead(); if (Object.keys(cp.roster || {}).length) return runStory({ ch: 'okpo', seq: 'prologue', i: 0 }); return newGame(true); }
@@ -1381,7 +1453,7 @@ const go = goalNow(), T = $('turnInfo');
   $('btnCond').onclick = idleOnly(() => B && conditions());
   $('btnSetting').onclick = idleOnly(settings);
   $('btnCancelFloat').onclick = () => cancel();
-  S.setMuted(!SET.sound); S.setMusic(SET.music); S.music('title');
+  BK.apply(); S.music('title'); S.ambient('a_sea');
   // 아이콘 이름표 (조조전처럼 마우스를 올리면 이름)
   document.querySelectorAll('button.ico').forEach(b => {
     b.addEventListener('mouseenter', e => { const t = $('tip'); t.textContent = b.dataset.tip; t.classList.remove('hidden'); const r = b.getBoundingClientRect(); t.style.left = r.left + 'px'; t.style.top = (r.bottom + 4) + 'px'; });
@@ -1397,13 +1469,19 @@ const go = goalNow(), T = $('turnInfo');
     loadMenu(true);
   };
   $('btnChapter').onclick = () => { S.play('select'); chapterMenu(); };
-  $('btnCodex').onclick = codex; $('btnHelp').onclick = idleOnly(codex);
+  $('btnCodex').onclick = () => codex(); $('btnRecord').onclick = () => { S.play('page'); BK.records(); }; $('btnSet2').onclick = () => { S.play('page'); settings(); };
+  $('btnLog').onclick = e => { e.stopPropagation(); BK.showLog(); }; $('btnAuto').onclick = e => { e.stopPropagation(); autoToggle(); };
+  $('btnHelp').onclick = idleOnly(() => codex());
   $('btnEnd').onclick = () => endTurn();
   $('btnUndo').onclick = () => undo();
-  $('btnRoster').onclick = idleOnly(roster); $('btnNext').onclick = nextUnit;
+  $('btnRoster').onclick = idleOnly(roster); $('btnNext').onclick = () => nextUnit(1);
   $('btnDanger').onclick = toggleDanger;
   $('btnSave').onclick = idleOnly(() => { if (ui.mode === 'deploy') return toast('출진한 뒤에 저장할 수 있습니다'); saveMenu(); });
 
-  Promise.all([...Object.entries(D.maps).map(([k, m]) => loadImg('map_' + k, m.image)), ...Object.keys(D.stage).map(k => loadImg('ev_' + k, `assets/ev/${k}.png`)), ...FAMS.map(f => loadImg('u_' + f, `assets/units/${f}.png`))]).then(() => { show('title'); refreshContinue(); requestAnimationFrame(draw); });
-  window.__game = { campRead, deployClick, checkOutcome, endTurn, get B() { return B; }, get tut() { return TUT ? { i: TUT.i, s: D.tutorial[TUT.i] } : null; }, get ui() { return ui; }, E, say, show };
+  const PD = PAD({ $, E, S, toast, B: () => B, ui: () => ui, hover: hoverCell, tap: c => { lastPointer = 'mouse'; if (ui.busy) return; ui.mode === 'deploy' ? deployClick(c) : onCell(c); }, cancel, menuAt: rightClick, menuBack: () => { if (ui.mode === 'command' || ui.mode === 'strat' || ui.mode === 'item') cancel(); else { hideMenu(); S.play('cancel'); } }, log: () => BK.showLog(), auto: autoToggle, danger: () => toggleDanger(), info: padInfo, next: nextUnit, undo: () => undo(), end: () => endTurn(), start: () => { if (ui.mode === 'deploy') { ui.bar = true; PD.move(0, 0); } else if (!ui.busy) sysMenu(ui.hover || { x: 2, y: 2 }); }, settings: () => { if (!ui.busy) settings(); } });
+  /* 처음 불러오기: 얼마나 왔는지 보여 줌 */
+  { const jobs = [...Object.entries(D.maps).map(([k, m]) => loadImg('map_' + k, m.image)), ...Object.keys(D.stage).map(k => loadImg('ev_' + k, `assets/ev/${k}.png`)), ...FAMS.map(f => loadImg('u_' + f, `assets/units/${f}_a.png`)), loadImg('title', 'assets/bg/title.jpg'), document.fonts ? Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 4000))]) : 0]; let n = 0; const ld = $('loading'), bar = ld.querySelector('i');
+    for (const j of jobs) Promise.resolve(j).then(() => { bar.style.width = ++n / jobs.length * 100 + '%'; });
+    Promise.all(jobs).then(() => { show('title'); refreshContinue(); requestAnimationFrame(draw); ld.classList.add('off'); setTimeout(() => ld.remove(), 700); }); }
+  window.__game = { bg: setSceneBg, BK, PD, SET, testDuel(a, t) { const u = B.units.find(x => x.uid === a), v = B.units.find(x => x.uid === t); return playStrikes(E.attack(B, u, v), u, v); }, campRead, deployClick, checkOutcome, endTurn, get B() { return B; }, get tut() { return TUT ? { i: TUT.i, s: D.tutorial[TUT.i] } : null; }, get ui() { return ui; }, E, say, show };
 })();

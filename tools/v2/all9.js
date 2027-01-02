@@ -1,6 +1,6 @@
 // 아홉 장: 이야기 → 전투 2턴 → 강제 승리 → 결과 → 뒷이야기까지 오류 확인
 const { chromium } = require('/opt/node22/lib/node_modules/playwright');
-(async()=>{const br=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});const er=[];
+(async()=>{const br=await chromium.launch({executablePath:'/opt/pw-browsers/chromium',args:['--no-sandbox']});const er=[];
 await Promise.all([['okpo','sacheon','hansan'],['angolpo','busanpo','haengju'],['chilcheon','myeongnyang','noryang']].map(async g=>{const cx=await br.newContext({viewport:{width:1366,height:657}});const pg=await cx.newPage();
 for(const ch of g){pg.removeAllListeners();pg.on('pageerror',e=>er.push(ch+': '+e.message));pg.on('response',r=>r.status()>=400&&er.push(ch+' '+r.url()));
 const st=()=>pg.evaluate(()=>{const h=i=>!document.getElementById(i).classList.contains('hidden');return{d:h('dialog'),m:h('modal'),mc:document.getElementById('modal').className,c:h('card'),p:h('deployBar'),t:document.getElementById('title').classList.contains('on'),bt:document.getElementById('battle').classList.contains('on'),ph:__game.B&&__game.B.phase,busy:__game.ui.busy}});

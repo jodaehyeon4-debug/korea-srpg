@@ -5,11 +5,12 @@
 - **바로 해 보기:** https://jodaehyeon4-debug.github.io/korea-srpg/
 - 전투 연습 → 옥포 → 사천 → 한산도 → 안골포 → 부산포 → 막간 행주대첩 → 칠천량 → 명량 → 노량 → 엔딩까지 이어서 할 수 있습니다.
 - 예전 체험판(v0.5, 2장)은 `old-v05` 브랜치에 있습니다.
+- 마우스, 자판, 게임패드, 손가락으로 할 수 있습니다. 기록은 쓰는 기기 안에만 저장되고, 설정에서 파일로 옮길 수 있습니다.
 - 내려받아 `game/index.html`을 브라우저로 열어도 됩니다(서버 필요 없음).
 
 ## 폴더
 - `game/` 게임 (순수 HTML·JS, 빌드 없음)
-- `tools/v2/` 지금 판의 승률 재기(sim3.js), 끝까지 검사(t3.js), 화면 저장(tour.js), 글꼴 추리기(sub.sh)
+- `tools/v2/` 지금 판의 승률 재기(sim3.js), 끝까지 검사(t3.js), 화면 저장(tour.js), 글꼴 추리기(sub.sh), 움직이는 바다 가리개(mask.py, evmask.py), 배 움직임(anim.py), 국악기 소리와 음악(snd.py, music.py, sfx.py)
 - `tools/` 예전 판의 밸런스 시뮬레이터(`node tools/sim.js`), 도트·효과 생성 스크립트(`tools/art/`)
 - `art/ships/` 배 3D 모형 스크립트(Blender), 손질용 Aseprite 파일
 - `docs/` 스토리 바이블
@@ -17,6 +18,6 @@
 
 ## 그림·소리 출처
 - 지도·초상·장면 그림: Higgsfield(나노바나나 3)로 생성
-- 음악과 효과음: 코드로 만들어 냄(`game/js/sound.js`)
+- 음악과 효과음: 국악기 소리를 수식으로 새로 만듦(`tools/v2/snd.py`, `music.py`, `sfx.py`)
 
 사건·인물·날짜는 사료를 바탕으로 하되, 능력치·보물·일부 대사는 게임을 위해 지어낸 것입니다.

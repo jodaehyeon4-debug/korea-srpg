@@ -1,6 +1,6 @@
 // 밸런스 봇: '보통 어린이'(p0: 책략 안 씀, 눈앞의 적), '익숙한 사람'(p2: 책략·집중공격)
 global.window = global; const [,, dir, maps, N0, who] = process.argv; const N = +N0 || 40;
-for (const f of ['data', 'data2', 'data3', 'data4', 'engine']) try { require(dir + '/js/' + f + '.js'); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
+for (const f of ['data', 'data2', 'data3', 'data4', 'data5', 'engine']) try { require(dir + '/js/' + f + '.js'); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
 const E = ENGINE, D = DATA;
 const LV = { okpo: [0, 0], sacheon: [12, 11], hansan: [13, 12], angolpo: [14, 13], busan: [15, 13], haengju: [0, 0], chilcheon: [16, 14], myeongnyang: [17, 14], noryang: [19, 16] };
 function strat(B, u) { // 책략 쓸지

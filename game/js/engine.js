@@ -16,7 +16,7 @@
   E.rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   E.chance = p => E.rand() * 100 < p;
 
-  E.DIFF = { easy: { enemy: 0.9, lv: -1, label: '쉬움' }, normal: { enemy: 1.0, lv: 1, label: '보통' }, hard: { enemy: 1.1, lv: 4, label: '어려움' } };
+  E.DIFF = { easy: { enemy: 0.9, lv: -1, label: '쉬움' }, normal: { enemy: 1.0, lv: 1, label: '보통' }, hard: { enemy: 1.115, lv: 4, label: '어려움' } };
   const HP_SCALE = 5;           // 병력 숫자를 크게 보이게 하는 배율(조조전 HP × 5 개념)
 
   /* ── 등급·성장 ── */
@@ -92,7 +92,23 @@
     const mmp = Math.round(u.st[1] / 3 + u.lv * 1.5);
     if (fill) { u.hp = mhp; u.mp = mmp; }
     u.mhp = mhp; u.mmp = mmp;
-    u.move = u.anchored ? 0 : c.move + (u.side === 'enemy' && u.lured ? 1 : 0); u.range = c.range; u.family = c.family; u.size = c.size;
+    u.move = u.anchored ? 0 : c.move + (tr(u).move || 0) + (u.side === 'enemy' && u.lured ? 1 : 0); u.range = c.range; u.family = c.family; u.size = c.size;
+  };
+  /* 특기(data5.js): a가 t를 칠 때의 공격·방어·피해·명중 배율과 알림 글 */
+  const tr = u => (D.traits || {})[u.id] || {};
+  E.trait = u => (D.traits || {})[u.id] || null;
+  const beside = (B, u, x, y) => B.units.some(p => p.alive && p !== u && p.uid !== u.uid && !p.escaped && (p.side === 'enemy') === (u.side === 'enemy') && Math.abs(p.x - x) + Math.abs(p.y - y) === 1);
+  function auraOf(B, u, x, y, k) { let m = k === 'hit' ? 0 : 1, by = null; for (const p of B.units) { const a = tr(p).aura; if (!p.alive || !a || !a[k] || p.uid === u.uid || p.escaped || (p.side === 'enemy') !== (u.side === 'enemy') || Math.abs(p.x - x) + Math.abs(p.y - y) > a.r) continue; if (a[k] > m) { m = a[k]; by = p; } } return { m, by }; }
+  E.traitMods = function (B, a, from, t, type, isCounter) {
+    const o = { atk: 1, def: 1, dmg: 1, hit: 0, notes: [], noRing: !!tr(t).noRing }, A = tr(a), T = tr(t), pc = m => `${m > 1 ? '+' : '−'}${Math.round(Math.abs(m - 1) * 100)}%`, say = (x, w, m) => o.notes.push(`${x.n}: ${w} ${pc(m)}`);
+    const atk = (x, m) => { o.atk *= m; say(x, '공격', m); }, def = (x, m) => { o.def *= m; say(x, '상대 방어', m); }, dmg = (x, m) => { o.dmg *= m; say(x, '피해', m); };
+    if (A.self && A.self.atk) atk(A, A.self.atk); if (T.self && T.self.def) def(T, T.self.def);
+    if (A.low && A.low.atk && a.hp < a.mhp * .5) atk(A, A.low.atk); if (T.low && T.low.def && t.hp < t.mhp * .5) def(T, T.low.def);
+    if (T.near && beside(B, t, t.x, t.y)) def(T, T.near.def); if (A.tide && E.inCurrent(B, from.x, from.y)) atk(A, A.tide);
+    if (!isCounter && A.fresh && t.hp >= t.mhp) dmg(A, A.fresh); if (!isCounter && A.follow && ((B.turnHits || {})[t.uid] || []).some(id => id !== a.uid)) dmg(A, A.follow);
+    if (isCounter && T.counterCut) dmg(T, T.counterCut); if (T.vs && T.vs[type]) dmg(T, T.vs[type]);
+    const x1 = auraOf(B, a, from.x, from.y, 'atk'), x2 = auraOf(B, t, t.x, t.y, 'def'), x3 = auraOf(B, a, from.x, from.y, 'hit');
+    if (x1.by) atk(tr(x1.by), x1.m); if (x2.by) def(tr(x2.by), x2.m); if (x3.by) { o.hit += x3.m; o.notes.push(`${tr(x3.by).n}: 명중 +${x3.m}`); } return o;
   };
   E.strategiesOf = u => [...D.classes[u.cls].strat, ...(u.extraStrat || [])];
   E.className = u => D.classes[u.cls].line[0];
@@ -224,7 +240,7 @@
     const aff = (D.affinity[type] || {})[t.family] ?? 1;
     const notes = [];
     const pa = E.terrainPct(B, a, from.x, from.y), pd = E.terrainPct(B, t, t.x, t.y);
-    const atk = a.atk * pa / 100 * E.buffMult(a, 'atk'), def = t.def * pd / 100;
+    const tm = E.traitMods(B, a, from, t, type, isCounter), atk = a.atk * pa / 100 * E.buffMult(a, 'atk') * tm.atk, def = t.def * pd / 100 * tm.def;
     let m = aff;
     if (aff > 1.05) notes.push('상성 유리 ×' + aff.toFixed(2)); else if (aff < 0.95) notes.push('상성 불리 ×' + aff.toFixed(2));
     if (pa !== 100) notes.push(`공격 지형 ${pa}%`);
@@ -233,7 +249,7 @@
     if (type === 'cannon' && E.inNarrow(B, from.x, from.y)) { m *= 0.75; notes.push('좁은 물길 −25%'); }
     if ((type === 'cannon' || type === 'arrow') && a.side !== 'enemy') {
       const around = B.units.filter(u => u.alive && u.side !== 'enemy' && E.dist(u, t) <= 3 && u !== a).length + 1;
-      if (around >= 3) { m *= 1.25; notes.push('포위 사격 +25%'); }
+      if (around >= 3 && !tm.noRing) { m *= 1.25; notes.push('포위 사격 +25%'); }
     }
     if (!isCounter && a.side !== 'enemy' && B.map.hold && B.flags.rotate && E.inHold(B, t.x, t.y)) {
       const hb = (B.turnHits || {})[t.uid] || [];
@@ -245,10 +261,11 @@
     }
     const pm = B.map.planMods && B.map.planMods[B.flags.plan];
     if (pm && a.side === 'player' && ((pm.vsAnchored && t.anchored) || (pm.vsLand && t.family === 'jp_land'))) { m *= (pm.vsAnchored && t.anchored) ? pm.vsAnchored : pm.vsLand; notes.push(pm.label); }
+    m *= tm.dmg; notes.push(...tm.notes);
     if (isCounter) { m *= 0.8; notes.push('반격 80%'); }
     const base = Math.max(1, (atk - def) / 2 + a.lv + 25);
     const dmg = Math.max(1, Math.round(base * m * HP_SCALE));
-    let hit = Math.round(E.hitCurve(a.agi / Math.max(1, t.agi)) * E.buffMult(a, 'hit'));
+    let hit = Math.round(E.hitCurve(a.agi / Math.max(1, t.agi)) * E.buffMult(a, 'hit')) + tm.hit;
     if (E.buffMult(a, 'hit') < 1) notes.push('연기: 명중 −20%');
     if (E.isConfused(t)) { hit = 100; notes.push('혼란: 명중 100%'); }
     hit = Math.max(1, Math.min(100, hit));
@@ -267,6 +284,7 @@
     if (E.chance(f.crit)) { r.crit = true; d *= 1.5; }
     r.dmg = Math.min(t.hp, Math.max(1, Math.round(d)));
     t.hp -= r.dmg;
+    if (f.notes.includes('포위 사격 +25%')) r.wing = true;
     if (t.hp <= 0) { t.hp = 0; t.alive = false; r.kill = true; }
     r.tAfter = t.hp;
     return r;
@@ -408,6 +426,7 @@
       // 상태이상: 혼란은 이번 차례 행동 불가
       if (E.isConfused(u)) u.acted = true;
       if (u.hesitate && B.turn < u.hesitate && !B.flags.resolve) u.acted = true;
+      { const T = tr(u).turn; if (T) for (const p of B.units) if (p.alive && p !== u && !p.escaped && (p.side === 'enemy') === (u.side === 'enemy') && Math.abs(p.x - u.x) + Math.abs(p.y - u.y) === 1) { if (T.mp) p.mp = Math.min(p.mmp, p.mp + T.mp); if (T.hp && p.hp < p.mhp) { const h = Math.min(p.mhp - p.hp, Math.round(p.mhp * T.hp / 100)); p.hp += h; ev.push({ uid: p.uid, heal: h }); } } }
       u.buffs = u.buffs.map(b => ({ ...b, turns: b.turns - 1 })).filter(b => b.turns > 0);
     }
     return ev;
